@@ -8,17 +8,21 @@ add_executable(result_layout_tests
 
 target_link_libraries(result_layout_tests
         PRIVATE
-        lsr::result
+        cpp::result
 )
+
+# The library targets C++17, so the layout contract is asserted at that baseline rather than at
+# whatever the toolchain happens to default to.
+target_compile_features(result_layout_tests PRIVATE cxx_std_17)
 
 # ================================================================================================
 # clang-tidy
 # ================================================================================================
 
-if (RESULT_ENABLE_CLANG_TIDY)
+if (CPP_RESULT_ENABLE_CLANG_TIDY)
     set_target_properties(result_layout_tests
             PROPERTIES
-            CXX_CLANG_TIDY "${CLANG_TIDY_EXE}"
+            CXX_CLANG_TIDY "${CPP_RESULT_CLANG_TIDY_EXE}"
     )
 endif ()
 
@@ -26,7 +30,7 @@ endif ()
 # Sanitizers
 # ================================================================================================
 
-if (RESULT_ENABLE_SANITIZERS)
+if (CPP_RESULT_ENABLE_SANITIZERS)
     if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(result_layout_tests
                 PRIVATE
@@ -40,7 +44,7 @@ if (RESULT_ENABLE_SANITIZERS)
         )
     else ()
         message(WARNING
-                "RESULT_ENABLE_SANITIZERS is currently supported only with GCC and Clang"
+                "CPP_RESULT_ENABLE_SANITIZERS is currently supported only with GCC and Clang"
         )
     endif ()
 endif ()

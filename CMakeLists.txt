@@ -1,42 +1,45 @@
 cmake_minimum_required(VERSION 3.23)
 
 # The version lives in the header only; read it from there so the two can't drift.
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/result/result.hpp" _result_header)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/cpp/result/result.hpp" _cpp_result_header)
 foreach (_part MAJOR MINOR PATCH)
-    string(REGEX MATCH "#define CPP_RESULT_VERSION_${_part} +([0-9]+)" _ "${_result_header}")
-    set(_result_${_part} "${CMAKE_MATCH_1}")
+    string(REGEX MATCH "#define CPP_RESULT_VERSION_${_part} +([0-9]+)" _ "${_cpp_result_header}")
+    set(_cpp_result_${_part} "${CMAKE_MATCH_1}")
 endforeach ()
+unset(_cpp_result_header)
 
-project(result
-        VERSION ${_result_MAJOR}.${_result_MINOR}.${_result_PATCH}
+project(cpp_result
+        VERSION ${_cpp_result_MAJOR}.${_cpp_result_MINOR}.${_cpp_result_PATCH}
+        DESCRIPTION "A Rust-inspired Result<T, E> type for C++17 and later"
+        HOMEPAGE_URL "https://github.com/LuisRuisinger/cpp_result"
         LANGUAGES CXX
 )
 
-# ================================================================================================
+# ==================================================================================================
 # Library
-# ================================================================================================
+# ==================================================================================================
 
 add_library(result INTERFACE)
-add_library(lsr::result ALIAS result)
+add_library(cpp::result ALIAS result)
 
 target_sources(result
         INTERFACE FILE_SET HEADERS
         BASE_DIRS include
-        FILES include/result/result.hpp
+        FILES include/cpp/result/result.hpp
 )
 
 target_compile_features(result INTERFACE cxx_std_17)
 
-# ================================================================================================
-# Development (only when result is the top-level project, never for FetchContent consumers)
-# ================================================================================================
+# ==================================================================================================
+# Development
+# ==================================================================================================
 
 if (PROJECT_IS_TOP_LEVEL)
-    option(RESULT_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
-    option(RESULT_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+    option(CPP_RESULT_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
+    option(CPP_RESULT_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 
-    if (RESULT_ENABLE_CLANG_TIDY)
-        find_program(CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
+    if (CPP_RESULT_ENABLE_CLANG_TIDY)
+        find_program(CPP_RESULT_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
     endif ()
 
     include(CTest)
@@ -45,33 +48,46 @@ if (PROJECT_IS_TOP_LEVEL)
     endif ()
 endif ()
 
-# ================================================================================================
+# ==================================================================================================
 # Install / package config
-# ================================================================================================
+# ==================================================================================================
 
-option(RESULT_INSTALL "Generate install rules for result" ${PROJECT_IS_TOP_LEVEL})
+option(CPP_RESULT_INSTALL "Generate install rules for cpp_result" ${PROJECT_IS_TOP_LEVEL})
 
-if (RESULT_INSTALL)
+if (CPP_RESULT_INSTALL)
     include(GNUInstallDirs)
     include(CMakePackageConfigHelpers)
 
-    set(_result_cmake_dir ${CMAKE_INSTALL_LIBDIR}/cmake/result)
+    # Header-only and therefore architecture independent, so the package config belongs under
+    # share/ rather than a (possibly multiarch-suffixed) lib/ directory.
+    set(_cpp_result_cmake_dir ${CMAKE_INSTALL_DATADIR}/cmake/cpp_result)
 
     install(TARGETS result EXPORT result_targets FILE_SET HEADERS)
 
-    # No dependencies, so the exported targets file is the whole package config.
     install(EXPORT result_targets
-            FILE resultConfig.cmake
-            NAMESPACE lsr::
-            DESTINATION ${_result_cmake_dir}
+            FILE cpp_resultTargets.cmake
+            NAMESPACE cpp::
+            DESTINATION ${_cpp_result_cmake_dir}
     )
 
-    write_basic_package_version_file(${PROJECT_BINARY_DIR}/resultConfigVersion.cmake
-            COMPATIBILITY SameMajorVersion
+    configure_package_config_file(cmake/cpp_resultConfig.cmake.in
+            ${PROJECT_BINARY_DIR}/cpp_resultConfig.cmake
+            INSTALL_DESTINATION ${_cpp_result_cmake_dir}
+    )
+
+    # Pre-1.0 has no cross-minor compatibility guarantee, so require a matching minor version.
+    write_basic_package_version_file(${PROJECT_BINARY_DIR}/cpp_resultConfigVersion.cmake
+            COMPATIBILITY SameMinorVersion
             ARCH_INDEPENDENT
     )
 
-    install(FILES ${PROJECT_BINARY_DIR}/resultConfigVersion.cmake
-            DESTINATION ${_result_cmake_dir}
+    install(FILES
+            ${PROJECT_BINARY_DIR}/cpp_resultConfig.cmake
+            ${PROJECT_BINARY_DIR}/cpp_resultConfigVersion.cmake
+            DESTINATION ${_cpp_result_cmake_dir}
+    )
+
+    install(FILES ${PROJECT_SOURCE_DIR}/LICENSE
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/licenses/cpp_result
     )
 endif ()

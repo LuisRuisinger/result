@@ -1,0 +1,29 @@
+# Build trees
+build/
+build-*/
+cmake-build-*/
+out/
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+install_manifest.txt
+
+# Tooling / editors
+.cache/
+compile_commands.json
+.idea/
+.vs/
+.vscode/
+*.user
+
+# Artifacts
+*.o
+*.a
+*.so
+*.gcda
+*.gcno

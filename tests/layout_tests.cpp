@@ -1,15 +1,11 @@
-#ifndef RESULT_NAMESPACE
-#    define RESULT_NAMESPACE
-#endif
-
+#include <cpp/result/result.hpp>
 #include <cstddef>
 #include <cstdint>
-#include <result/result.hpp>
 #include <type_traits>
 
 namespace {
 
-namespace result = lsr::result;
+namespace result = cpp::result;
 namespace storage = result::detail::storage;
 
 // -------------------------------------------------------------------------------------------------
@@ -40,13 +36,13 @@ constexpr std::size_t align_up(std::size_t size, std::size_t alignment) noexcept
 }
 
 template <typename T>
-consteval std::size_t separate_optional_size()
+constexpr std::size_t separate_optional_size()
 {
     return align_up(sizeof(T) + sizeof(bool), alignof(T));
 }
 
 template <typename Left, typename Right>
-consteval std::size_t union_with_bool_size()
+constexpr std::size_t union_with_bool_size()
 {
     constexpr std::size_t union_alignment =
         alignof(Left) < alignof(Right) ? alignof(Right) : alignof(Left);
@@ -173,13 +169,20 @@ static_assert(sizeof(result::Result<bool, bool>) > sizeof(bool));
 
 static_assert(sizeof(result::Result<bool, bool>) == 2U);
 
-// References are represented internally as pointers, plus the branch flag.
+// Two reference branches are tag-partitioned: both sides are pointers to types with alignment
+// >= 2, so the branch flag lives in the low bit of the stored pointer and no separate
+// discriminator is needed.
+static_assert(sizeof(result::Result<int &, int &>) == sizeof(int *));
+
+// A reference Ok paired with a payload too large to share the pointer word falls back to the
+// general union-plus-flag storage.
 using ref_ok = result::wrapper::Ok<int &>;
-using ref_err = result::wrapper::Err<int &>;
+using wide_err = result::wrapper::Err<no_niche_word>;
 
-static_assert(sizeof(result::Result<int &, int &>) == union_with_bool_size<ref_ok, ref_err>());
+static_assert(sizeof(result::Result<int &, no_niche_word>) ==
+              union_with_bool_size<ref_ok, wide_err>());
 
-static_assert(sizeof(result::Result<int &, int &>) > sizeof(int *));
+static_assert(sizeof(result::Result<int &, no_niche_word>) > sizeof(int *));
 
 }  // namespace
 
