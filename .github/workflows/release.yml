@@ -1,0 +1,53 @@
+name: release
+
+# Tags and publishes a release whenever master carries a header version that has no tag yet.
+# Ordinary merges leave the version alone and do nothing here.
+
+on:
+  push:
+    branches: [master]
+    paths: [include/cpp/result/result.hpp]
+  workflow_dispatch:  # retry a failed release by hand
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Read version
+        id: version
+        run: |
+          version="$(python3 scripts/versioning.py version)"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
+            echo "v${version} already tagged; nothing to release"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate release
+        if: steps.version.outputs.release == 'true'
+        run: python3 scripts/versioning.py check
+
+      - name: Create tag and GitHub release
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 scripts/versioning.py notes "${VERSION}" > "${RUNNER_TEMP}/notes.md"
+          gh release create "v${VERSION}" \
+            --target "${GITHUB_SHA}" \
+            --title "v${VERSION}" \
+            --notes-file "${RUNNER_TEMP}/notes.md"

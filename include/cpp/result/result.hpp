@@ -61,14 +61,16 @@
 #define CPP_RESULT_VERSION_STRING                                                              \
     CPP_RESULT_DETAIL_STRINGIFY(CPP_RESULT_VERSION_MAJOR)                                      \
     "." CPP_RESULT_DETAIL_STRINGIFY(CPP_RESULT_VERSION_MINOR) "." CPP_RESULT_DETAIL_STRINGIFY( \
-        CPP_RESULT_VERSION_PATCH)  // 0.1.0
+        CPP_RESULT_VERSION_PATCH)
 
 #define CPP_RESULT_VERSION_ENCODE(major__, minor__, patch__) \
     (((major__) * 10000) + ((minor__) * 100) + (patch__))
 
-#define CPP_RESULT_VERSION                                                        \
-    CPP_RESULT_VERSION_ENCODE(CPP_RESULT_VERSION_MAJOR, CPP_RESULT_VERSION_MINOR, \
-                              CPP_RESULT_VERSION_PATCH)
+#define CPP_RESULT_VERSION        \
+    CPP_RESULT_VERSION_ENCODE(    \
+        CPP_RESULT_VERSION_MAJOR, \
+        CPP_RESULT_VERSION_MINOR, \
+        CPP_RESULT_VERSION_PATCH)
 
 // =================================================================================================
 // Additional macros
@@ -94,15 +96,15 @@
 #    else
 #        define CPP_RESULT_DETAIL_ERROR_1(_message) \
             do {                                    \
-                (void)(_message);                   \
+                (void) (_message);                  \
                 __builtin_trap();                   \
             } while (0)
 
 #        define CPP_RESULT_DETAIL_ERROR_3(_file, _line, _message) \
             do {                                                  \
-                (void)(_file);                                    \
-                (void)(_line);                                    \
-                (void)(_message);                                 \
+                (void) (_file);                                   \
+                (void) (_line);                                   \
+                (void) (_message);                                \
                 __builtin_trap();                                 \
             } while (0)
 #    endif
@@ -110,10 +112,13 @@
 #    define CPP_RESULT_DETAIL_EXPAND(_x)                   _x
 #    define CPP_RESULT_DETAIL_PICK(_1, _2, _3, _name, ...) _name
 
-#    define CPP_RESULT_ERROR(...)                                                            \
-        CPP_RESULT_DETAIL_EXPAND(CPP_RESULT_DETAIL_PICK(                                     \
-            __VA_ARGS__, CPP_RESULT_DETAIL_ERROR_3, CPP_RESULT_DETAIL_ERROR_BAD_ARG_COUNT_2, \
-            CPP_RESULT_DETAIL_ERROR_1, unused)(__VA_ARGS__))
+#    define CPP_RESULT_ERROR(...)                        \
+        CPP_RESULT_DETAIL_EXPAND(CPP_RESULT_DETAIL_PICK( \
+            __VA_ARGS__,                                 \
+            CPP_RESULT_DETAIL_ERROR_3,                   \
+            CPP_RESULT_DETAIL_ERROR_BAD_ARG_COUNT_2,     \
+            CPP_RESULT_DETAIL_ERROR_1,                   \
+            unused)(__VA_ARGS__))
 #endif
 
 #ifndef CPP_RESULT_ASSERT
@@ -121,7 +126,7 @@
 #    if CPP_RESULT_HOSTED
 #        define CPP_RESULT_ASSERT(_condition) assert(_condition)
 #    elif defined(NDEBUG)
-#        define CPP_RESULT_ASSERT(_condition) ((void)0)
+#        define CPP_RESULT_ASSERT(_condition) ((void) 0)
 #    else
 #        define CPP_RESULT_ASSERT(_condition)             \
             do {                                          \
@@ -132,7 +137,7 @@
 #endif
 
 #if CPP_RESULT_AT_LEAST_CPP20
-#    define CPP_RESULT_CONSTEXPR_LEAST_CPP20
+#    define CPP_RESULT_CONSTEXPR_LEAST_CPP20 constexpr
 #else
 #    define CPP_RESULT_CONSTEXPR_LEAST_CPP20
 #endif
@@ -199,8 +204,9 @@ template <typename T>
 template <typename T>
 [[nodiscard]] constexpr T &&forward(std::remove_reference_t<T> &&value) noexcept
 {
-    static_assert(!std::is_lvalue_reference_v<T>,
-                  "forward cannot convert an rvalue into an lvalue");
+    static_assert(
+        !std::is_lvalue_reference_v<T>,
+        "forward cannot convert an rvalue into an lvalue");
 
     return static_cast<T &&>(value);
 }
@@ -224,8 +230,8 @@ constexpr void destroy_at(T *location) noexcept
 }
 
 template <typename T>
-constexpr void swap(T &lhs, T &rhs) noexcept(std::is_nothrow_move_constructible_v<T> &&
-                                             std::is_nothrow_move_assignable_v<T>)
+constexpr void swap(T &lhs, T &rhs) noexcept(
+    std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>)
 {
     T temporary(compat::move(lhs));
     lhs = compat::move(rhs);
@@ -261,7 +267,7 @@ struct member_pointer_class<Member Class::*> {
 };
 
 template <typename MemberPtr, typename Obj, typename... Args>
-decltype(auto) invoke_member_function(MemberPtr pointer, Obj &&object, Args &&...args)
+constexpr decltype(auto) invoke_member_function(MemberPtr pointer, Obj &&object, Args &&...args)
 {
     using class_type = typename member_pointer_class<MemberPtr>::type;
 
@@ -273,7 +279,7 @@ decltype(auto) invoke_member_function(MemberPtr pointer, Obj &&object, Args &&..
 }
 
 template <typename MemberPtr, typename Obj>
-decltype(auto) invoke_member_object(MemberPtr pointer, Obj &&object)
+constexpr decltype(auto) invoke_member_object(MemberPtr pointer, Obj &&object)
 {
     using class_type = typename member_pointer_class<MemberPtr>::type;
 
@@ -287,7 +293,7 @@ decltype(auto) invoke_member_object(MemberPtr pointer, Obj &&object)
 }  // namespace impl
 
 template <typename Fn, typename... Args>
-decltype(auto) invoke(Fn &&fn, Args &&...args)
+constexpr decltype(auto) invoke(Fn &&fn, Args &&...args)
 {
     using callable = std::remove_cv_t<std::remove_reference_t<Fn>>;
 
@@ -350,8 +356,8 @@ public:
         return m_data[index];
     }
 
-    [[nodiscard]] constexpr string_view substr(std::size_t position,
-                                               std::size_t count = npos) const noexcept
+    [[nodiscard]] constexpr string_view substr(
+        std::size_t position, std::size_t count = npos) const noexcept
     {
         if (position > m_size)
             return {};
@@ -371,8 +377,8 @@ public:
         return npos;
     }
 
-    [[nodiscard]] constexpr std::size_t find(string_view needle,
-                                             std::size_t position = 0U) const noexcept
+    [[nodiscard]] constexpr std::size_t find(
+        string_view needle, std::size_t position = 0U) const noexcept
     {
         if (needle.m_size == 0U)
             return position <= m_size ? position : npos;
@@ -414,8 +420,8 @@ public:
         return npos;
     }
 
-    [[nodiscard]] constexpr std::size_t find_first_of(string_view characters,
-                                                      std::size_t position = 0U) const noexcept
+    [[nodiscard]] constexpr std::size_t find_first_of(
+        string_view characters, std::size_t position = 0U) const noexcept
     {
         for (std::size_t index = position; index < m_size; ++index) {
             if (characters.find(m_data[index]) != npos)
@@ -459,8 +465,8 @@ class Result;
 
 namespace detail {
 
-template <typename T, typename... Args,
-          std::enable_if_t<std::is_constructible_v<T, Args...>, int> = 0>
+template <
+    typename T, typename... Args, std::enable_if_t<std::is_constructible_v<T, Args...>, int> = 0>
 constexpr T *construct_in_place(T *location, Args &&...args) noexcept(
     std::is_nothrow_constructible_v<T, Args...>)
 {
@@ -515,13 +521,13 @@ template <typename T>
 struct Ok {
     using value_type = T;
 
-    constexpr explicit Ok(const T &value)
-        : value(value)
+    constexpr explicit Ok(const T &payload)
+        : value(payload)
     {
     }
 
-    constexpr explicit Ok(T &&value)
-        : value(compat::move(value))
+    constexpr explicit Ok(T &&payload)
+        : value(compat::move(payload))
     {
     }
 
@@ -545,8 +551,8 @@ template <typename T>
 struct Ok<T &> {
     using value_type = T &;
 
-    constexpr explicit Ok(T &value) noexcept
-        : value(compat::addressof(value))
+    constexpr explicit Ok(T &payload) noexcept
+        : value(compat::addressof(payload))
     {
     }
 
@@ -569,13 +575,13 @@ template <typename E>
 struct Err {
     using value_type = E;
 
-    constexpr explicit Err(const E &value)
-        : value(value)
+    constexpr explicit Err(const E &payload)
+        : value(payload)
     {
     }
 
-    constexpr explicit Err(E &&value)
-        : value(compat::move(value))
+    constexpr explicit Err(E &&payload)
+        : value(compat::move(payload))
     {
     }
 
@@ -599,8 +605,8 @@ template <typename E>
 struct Err<E &> {
     using value_type = E &;
 
-    constexpr explicit Err(E &value) noexcept
-        : value(compat::addressof(value))
+    constexpr explicit Err(E &payload) noexcept
+        : value(compat::addressof(payload))
     {
     }
 
@@ -742,7 +748,7 @@ struct resolve_plan_impl<To, From, true> {
     static constexpr bool legal =
         !std::is_rvalue_reference_v<To> && (binds_reference || constructs_value);
 
-    static decltype(auto) apply(source_expr source)
+    static constexpr decltype(auto) apply(source_expr source)
     {
         static_assert(legal, "Attempted to apply an illegal Result resolve plan.");
 
@@ -758,7 +764,7 @@ template <typename To, typename From>
 struct resolve_plan : resolve_plan_impl<To, From> {};
 
 template <typename To, typename Expr>
-decltype(auto) resolve_expression(Expr &&expression)
+constexpr decltype(auto) resolve_expression(Expr &&expression)
 {
     using From = captured_type_t<Expr &&>;
     using Plan = resolve_plan<To, From>;
@@ -773,7 +779,7 @@ decltype(auto) resolve_expression(Expr &&expression)
 // =============================================================================================----
 
 template <typename T>
-decltype(auto) take_payload(wrapper::Ok<T> &&ok)
+constexpr decltype(auto) take_payload(wrapper::Ok<T> &&ok)
 {
     if constexpr (std::is_lvalue_reference_v<T>) {
         return static_cast<T>(*ok.value);
@@ -783,7 +789,7 @@ decltype(auto) take_payload(wrapper::Ok<T> &&ok)
 }
 
 template <typename E>
-decltype(auto) take_payload(wrapper::Err<E> &&err)
+constexpr decltype(auto) take_payload(wrapper::Err<E> &&err)
 {
     if constexpr (std::is_lvalue_reference_v<E>) {
         return static_cast<E>(*err.value);
@@ -793,7 +799,7 @@ decltype(auto) take_payload(wrapper::Err<E> &&err)
 }
 
 template <typename T>
-decltype(auto) payload_ref(const wrapper::Ok<T> &ok)
+constexpr decltype(auto) payload_ref(const wrapper::Ok<T> &ok)
 {
     if constexpr (std::is_lvalue_reference_v<T>) {
         return *ok.value;
@@ -803,7 +809,7 @@ decltype(auto) payload_ref(const wrapper::Ok<T> &ok)
 }
 
 template <typename E>
-decltype(auto) payload_ref(const wrapper::Err<E> &err)
+constexpr decltype(auto) payload_ref(const wrapper::Err<E> &err)
 {
     if constexpr (std::is_lvalue_reference_v<E>) {
         return *err.value;
@@ -813,7 +819,7 @@ decltype(auto) payload_ref(const wrapper::Err<E> &err)
 }
 
 template <typename To, typename From, std::enable_if_t<resolve_plan<To, From>::legal, int> = 0>
-wrapper::Ok<To> resolve_ok(wrapper::Ok<From> &&ok)
+constexpr wrapper::Ok<To> resolve_ok(wrapper::Ok<From> &&ok)
 {
     if constexpr (std::is_void_v<To>) {
         return wrapper::Ok<void>{};
@@ -823,7 +829,7 @@ wrapper::Ok<To> resolve_ok(wrapper::Ok<From> &&ok)
 }
 
 template <typename To, typename From, std::enable_if_t<resolve_plan<To, From>::legal, int> = 0>
-wrapper::Err<To> resolve_err(wrapper::Err<From> &&err)
+constexpr wrapper::Err<To> resolve_err(wrapper::Err<From> &&err)
 {
     if constexpr (std::is_void_v<To>) {
         return wrapper::Err<void>{};
@@ -846,11 +852,23 @@ struct ok_invoke_plan_impl<true, Payload, Storage, Fn> {
     static constexpr bool legal = true;
 
     using argument_type = decltype(compat::declval<Storage &&>().take_ok());
-    using result_type = std::invoke_result_t<Fn, argument_type>;
+    using invoke_type = std::invoke_result_t<Fn, argument_type>;
 
-    static decltype(auto) apply(Storage &&storage, Fn fn)
+    // A value payload is passed as a temporary that dies when apply returns. A reference the
+    // callback returns may point into it, so that case is copied out while the temporary lives.
+    static constexpr bool copies_out =
+        std::is_reference_v<invoke_type> && !std::is_reference_v<argument_type>;
+
+    using result_type = std::conditional_t<copies_out, std::decay_t<invoke_type>, invoke_type>;
+
+    static constexpr decltype(auto) apply(Storage &&storage, Fn fn)
     {
-        return compat::invoke(compat::forward<Fn>(fn), compat::move(storage).take_ok());
+        if constexpr (copies_out) {
+            return result_type(
+                compat::invoke(compat::forward<Fn>(fn), compat::move(storage).take_ok()));
+        } else {
+            return compat::invoke(compat::forward<Fn>(fn), compat::move(storage).take_ok());
+        }
     }
 };
 
@@ -869,9 +887,10 @@ template <typename Storage, typename Fn>
 struct ok_invoke_plan_impl<true, void, Storage, Fn> {
     static constexpr bool legal = true;
 
-    using result_type = std::invoke_result_t<Fn>;
+    using invoke_type = std::invoke_result_t<Fn>;
+    using result_type = invoke_type;
 
-    static decltype(auto) apply(Storage &&, Fn fn)
+    static constexpr decltype(auto) apply(Storage &&, Fn fn)
     {
         return compat::invoke(compat::forward<Fn>(fn));
     }
@@ -891,11 +910,23 @@ struct err_invoke_plan_impl<true, Payload, Storage, Fn> {
     static constexpr bool legal = true;
 
     using argument_type = decltype(compat::declval<Storage &&>().take_err());
-    using result_type = std::invoke_result_t<Fn, argument_type>;
+    using invoke_type = std::invoke_result_t<Fn, argument_type>;
 
-    static decltype(auto) apply(Storage &&storage, Fn fn)
+    // A value payload is passed as a temporary that dies when apply returns. A reference the
+    // callback returns may point into it, so that case is copied out while the temporary lives.
+    static constexpr bool copies_out =
+        std::is_reference_v<invoke_type> && !std::is_reference_v<argument_type>;
+
+    using result_type = std::conditional_t<copies_out, std::decay_t<invoke_type>, invoke_type>;
+
+    static constexpr decltype(auto) apply(Storage &&storage, Fn fn)
     {
-        return compat::invoke(compat::forward<Fn>(fn), compat::move(storage).take_err());
+        if constexpr (copies_out) {
+            return result_type(
+                compat::invoke(compat::forward<Fn>(fn), compat::move(storage).take_err()));
+        } else {
+            return compat::invoke(compat::forward<Fn>(fn), compat::move(storage).take_err());
+        }
     }
 };
 
@@ -914,9 +945,10 @@ template <typename Storage, typename Fn>
 struct err_invoke_plan_impl<true, void, Storage, Fn> {
     static constexpr bool legal = true;
 
-    using result_type = std::invoke_result_t<Fn>;
+    using invoke_type = std::invoke_result_t<Fn>;
+    using result_type = invoke_type;
 
-    static decltype(auto) apply(Storage &&, Fn fn)
+    static constexpr decltype(auto) apply(Storage &&, Fn fn)
     {
         return compat::invoke(compat::forward<Fn>(fn));
     }
@@ -927,11 +959,11 @@ struct err_invoke_plan<void, Storage, Fn>
     : err_invoke_plan_impl<std::is_invocable_v<Fn>, void, Storage, Fn> {};
 
 template <typename RawReturn, typename SourcePayload>
-using map_output_t =
-    std::conditional_t<std::is_void_v<RawReturn>, void,
-                       std::conditional_t<std::is_lvalue_reference_v<RawReturn> &&
-                                              std::is_lvalue_reference_v<SourcePayload>,
-                                          RawReturn, std::decay_t<RawReturn>>>;
+using map_output_t = std::conditional_t<
+    std::is_void_v<RawReturn>, void,
+    std::conditional_t<
+        std::is_lvalue_reference_v<RawReturn> && std::is_lvalue_reference_v<SourcePayload>,
+        RawReturn, std::decay_t<RawReturn>>>;
 
 // =============================================================================================----
 // Branch propagation plans
@@ -948,7 +980,7 @@ struct ok_propagation_plan<Src, Tgt, Storage, false> {
     static constexpr bool legal = resolve_plan<Tgt, captured_type>::legal;
 
     template <typename Output>
-    static Output apply(Storage &&storage)
+    static constexpr Output apply(Storage &&storage)
     {
         static_assert(legal, "Ok branch cannot be propagated to the target Result.");
         return Output(Ok(compat::move(storage).take_ok()));
@@ -960,7 +992,7 @@ struct ok_propagation_plan<Src, Tgt, Storage, true> {
     static constexpr bool legal = resolve_plan<Tgt, void>::legal;
 
     template <typename Output>
-    static Output apply(Storage &&)
+    static constexpr Output apply(Storage &&)
     {
         static_assert(legal, "Void Ok branch cannot be propagated to the target Result.");
         return Output(Ok());
@@ -978,7 +1010,7 @@ struct err_propagation_plan<Src, Tgt, Storage, false> {
     static constexpr bool legal = resolve_plan<Tgt, captured_type>::legal;
 
     template <typename Output>
-    static Output apply(Storage &&storage)
+    static constexpr Output apply(Storage &&storage)
     {
         static_assert(legal, "Err branch cannot be propagated to the target Result.");
         return Output(Err(compat::move(storage).take_err()));
@@ -990,7 +1022,7 @@ struct err_propagation_plan<Src, Tgt, Storage, true> {
     static constexpr bool legal = resolve_plan<Tgt, void>::legal;
 
     template <typename Output>
-    static Output apply(Storage &&)
+    static constexpr Output apply(Storage &&)
     {
         static_assert(legal, "Void Err branch cannot be propagated to the target Result.");
         return Output(Err());
@@ -1037,8 +1069,8 @@ template <typename From, typename To, typename = void>
 struct convertible_to_impl : std::false_type {};
 
 template <typename From, typename To>
-struct convertible_to_impl<From, To,
-                           std::void_t<decltype(static_cast<To>(compat::declval<From>()))>>
+struct convertible_to_impl<
+    From, To, std::void_t<decltype(static_cast<To>(compat::declval<From>()))>>
     : std::bool_constant<std::is_convertible_v<From, To>> {};
 
 template <typename From, typename To>
@@ -1134,8 +1166,8 @@ public:
 
     move_ctor_layer(const move_ctor_layer &) = default;
 
-    constexpr move_ctor_layer(move_ctor_layer &&other) noexcept(noexcept(Base(move_construct_tag{},
-                                                                              compat::move(other))))
+    constexpr move_ctor_layer(move_ctor_layer &&other) noexcept(
+        noexcept(Base(move_construct_tag{}, compat::move(other))))
         : Base(move_construct_tag{}, compat::move(other))
     {
     }
@@ -1360,14 +1392,20 @@ constexpr bool is_named_enum_value()
     constexpr auto signature = enum_value_signature<E, Value>();
     constexpr auto fragment = enum_argument_fragment(signature);
 
-    if (fragment.empty())
+    // Clang prefixes enumerators of enums in an anonymous namespace with "(anonymous namespace)::",
+    // which would otherwise read as the "(E)3" spelling of an unnamed value.
+    constexpr compat::string_view anonymous_prefix = "(anonymous namespace)::";
+    constexpr auto                name =
+        fragment.find(anonymous_prefix) == 0U ? fragment.substr(anonymous_prefix.size()) : fragment;
+
+    if (name.empty())
         return false;
 
-    const char lead = fragment[0];
+    const char lead = name[0];
     if (lead == '(' || lead == '-' || (lead >= '0' && lead <= '9'))
         return false;
 
-    return !contains(fragment, "{") && !contains(fragment, "static_cast");
+    return !contains(name, "{") && !contains(name, "static_cast");
 }
 
 template <typename T>
@@ -1417,8 +1455,9 @@ constexpr std::underlying_type_t<T> find_hashed_enum_sentinel()
     constexpr std::underlying_type_t<T> candidate = hashed_enum_candidate<T, I>;
 
     // lazy candidate probing
-    if constexpr (I + 1 >= ENUM_SENTINEL_PROBE_CANDIDATE_COUNT ||
-                  !is_named_enum_value<T, static_cast<T>(candidate)>()) {
+    if constexpr (
+        I + 1 >= ENUM_SENTINEL_PROBE_CANDIDATE_COUNT ||
+        !is_named_enum_value<T, static_cast<T>(candidate)>()) {
         return candidate;
     } else {
         return find_hashed_enum_sentinel<T, I + 1>();
@@ -1436,8 +1475,9 @@ constexpr std::underlying_type_t<T> find_small_enum_sentinel()
     constexpr auto candidate = static_cast<underlying_type>(first + static_cast<int>(I));
 
     // lazy evaluation
-    if constexpr (I + 1 >= ENUM_SENTINEL_PROBE_CANDIDATE_COUNT ||
-                  !is_named_enum_value<T, static_cast<T>(candidate)>()) {
+    if constexpr (
+        I + 1 >= ENUM_SENTINEL_PROBE_CANDIDATE_COUNT ||
+        !is_named_enum_value<T, static_cast<T>(candidate)>()) {
         return candidate;
     } else {
         return find_small_enum_sentinel<T, I + 1>();
@@ -1448,8 +1488,9 @@ template <typename E>
 constexpr std::underlying_type_t<E> find_automatic_enum_sentinel()
 {
     static_assert(std::is_enum_v<E>);
-    static_assert(ENUM_SENTINEL_PROBE_CANDIDATE_COUNT > 0,
-                  "ENUM_SENTINEL_PROBE_CANDIDATE_COUNT must probe at least one candidate");
+    static_assert(
+        ENUM_SENTINEL_PROBE_CANDIDATE_COUNT > 0,
+        "ENUM_SENTINEL_PROBE_CANDIDATE_COUNT must probe at least one candidate");
 
     if constexpr (sizeof(std::underlying_type_t<E>) == 1U) {
         return find_small_enum_sentinel<E>();
@@ -1513,8 +1554,8 @@ struct automatic_sentinel<T, std::enable_if_t<std::is_pointer_v<T>>> {
 #elif defined(__riscv) && __riscv_xlen == 32
     static constexpr representation_type value = 0xffff'fff7U;
 #else
-    static_assert(always_false_v<T>,
-                  "No automatic pointer sentinel is configured for this target ABI");
+    static_assert(
+        always_false_v<T>, "No automatic pointer sentinel is configured for this target ABI");
 #endif
 
     static_assert(sizeof(representation_type) == sizeof(T));
@@ -1527,9 +1568,10 @@ inline constexpr bool has_enum_reflection = false;
 #endif
 
 template <typename E>
-struct automatic_sentinel<E,
-                          std::enable_if_t<has_enum_reflection && std::is_enum_v<E> &&
-                                           !std::is_convertible_v<E, std::underlying_type_t<E>>>> {
+struct automatic_sentinel<
+    E, std::enable_if_t<
+           has_enum_reflection && std::is_enum_v<E> &&
+           !std::is_convertible_v<E, std::underlying_type_t<E>>>> {
     using representation_type = std::underlying_type_t<E>;
 
     static constexpr representation_type value = detail::find_automatic_enum_sentinel<E>();
@@ -1542,9 +1584,9 @@ struct has_automatic_sentinel : std::false_type {};
 
 template <typename T>
 struct has_automatic_sentinel<
-    T, std::void_t<typename automatic_sentinel<detail::unqualified_t<T>>::representation_type,
-                   decltype(automatic_sentinel<detail::unqualified_t<T>>::value)>>
-    : std::true_type {};
+    T, std::void_t<
+           typename automatic_sentinel<detail::unqualified_t<T>>::representation_type,
+           decltype(automatic_sentinel<detail::unqualified_t<T>>::value)>> : std::true_type {};
 
 template <typename T>
 inline constexpr bool has_automatic_sentinel_v = has_automatic_sentinel<T>::value;
@@ -1553,8 +1595,8 @@ template <typename Policy, typename = void>
 struct sentinel_policy : std::false_type {};
 
 template <typename Policy>
-struct sentinel_policy<Policy,
-                       std::void_t<typename Policy::representation_type, decltype(Policy::value)>>
+struct sentinel_policy<
+    Policy, std::void_t<typename Policy::representation_type, decltype(Policy::value)>>
     : std::true_type {};
 
 template <typename Policy>
@@ -1906,18 +1948,20 @@ public:
     {
     }
 
-    template <typename U = T,
-              std::enable_if_t<std::is_constructible_v<T, U &&> && std::is_convertible_v<U &&, T>,
-                               int> = 0>
+    template <
+        typename U = T,
+        std::enable_if_t<std::is_constructible_v<T, U &&> && std::is_convertible_v<U &&, T>, int> =
+            0>
     constexpr separate_storage_core(U &&value)
         : separate_storage_core()
     {
         emplace(compat::forward<U>(value));
     }
 
-    template <typename U = T,
-              std::enable_if_t<std::is_constructible_v<T, U &&> && !std::is_convertible_v<U &&, T>,
-                               int> = 0>
+    template <
+        typename U = T,
+        std::enable_if_t<std::is_constructible_v<T, U &&> && !std::is_convertible_v<U &&, T>, int> =
+            0>
     explicit constexpr separate_storage_core(U &&value)
         : separate_storage_core()
     {
@@ -2130,16 +2174,14 @@ public:
 };
 
 template <typename T>
-using separate_storage_copy_ctor_layer =
-    CPP_RESULT_ROOT::detail::copy_ctor_layer<separate_storage_dtor_layer<T>,
-                                             std::is_copy_constructible_v<T>,
-                                             std::is_trivially_copy_constructible_v<T>>;
+using separate_storage_copy_ctor_layer = CPP_RESULT_ROOT::detail::copy_ctor_layer<
+    separate_storage_dtor_layer<T>, std::is_copy_constructible_v<T>,
+    std::is_trivially_copy_constructible_v<T>>;
 
 template <typename T>
-using separate_storage_move_ctor_layer =
-    CPP_RESULT_ROOT::detail::move_ctor_layer<separate_storage_copy_ctor_layer<T>,
-                                             std::is_move_constructible_v<T>,
-                                             std::is_trivially_move_constructible_v<T>>;
+using separate_storage_move_ctor_layer = CPP_RESULT_ROOT::detail::move_ctor_layer<
+    separate_storage_copy_ctor_layer<T>, std::is_move_constructible_v<T>,
+    std::is_trivially_move_constructible_v<T>>;
 
 template <typename T>
 using separate_storage_copy_assign_layer = CPP_RESULT_ROOT::detail::copy_assign_layer<
@@ -2180,8 +2222,9 @@ struct storage_selector<T, Policy, true> {
 
 template <typename T, typename Policy>
 struct storage_selector<T, Policy, false> {
-    static_assert(std::is_same_v<Policy, separate_flag_policy>,
-                  "Policy must be a sentinel policy or tiny::separate_flag_policy");
+    static_assert(
+        std::is_same_v<Policy, separate_flag_policy>,
+        "Policy must be a sentinel policy or tiny::separate_flag_policy");
     using type = separate_storage<T>;
 };
 
@@ -2199,10 +2242,12 @@ struct can_emplace<
 template <typename T, typename Policy = default_policy_t<T>>
 class optional : public detail::sentinel_metadata<Policy> {
 private:
-    static_assert(!std::is_const_v<T> && !std::is_volatile_v<T>,
-                  "optional storage requires an unqualified payload type");
-    static_assert(std::is_object_v<T> && !std::is_array_v<T>,
-                  "optional storage requires a non-array object type");
+    static_assert(
+        !std::is_const_v<T> && !std::is_volatile_v<T>,
+        "optional storage requires an unqualified payload type");
+    static_assert(
+        std::is_object_v<T> && !std::is_array_v<T>,
+        "optional storage requires a non-array object type");
     static_assert(std::is_destructible_v<T>);
 
     using storage_type = typename detail::storage_selector<T, Policy>::type;
@@ -2249,9 +2294,10 @@ public:
     {
     }
 
-    template <typename... Args,
-              std::enable_if_t<std::is_constructible_v<storage_type, compat::in_place_t, Args...>,
-                               int> = 0>
+    template <
+        typename... Args,
+        std::enable_if_t<std::is_constructible_v<storage_type, compat::in_place_t, Args...>, int> =
+            0>
     explicit constexpr optional(compat::in_place_t, Args &&...args)
         : m_storage(compat::in_place, compat::forward<Args>(args)...)
     {
@@ -2272,9 +2318,10 @@ public:
 
     template <
         typename U = T,
-        std::enable_if_t<std::is_assignable_v<storage_type &, U &&> &&
-                             !std::is_same_v<CPP_RESULT_ROOT::detail::remove_cvref_t<U>, optional>,
-                         int> = 0>
+        std::enable_if_t<
+            std::is_assignable_v<storage_type &, U &&> &&
+                !std::is_same_v<CPP_RESULT_ROOT::detail::remove_cvref_t<U>, optional>,
+            int> = 0>
     constexpr optional &operator=(U &&value)
     {
         m_storage = compat::forward<U>(value);
@@ -2353,8 +2400,9 @@ public:
         return compat::move(m_storage).value_or(compat::forward<U>(default_value));
     }
 
-    template <typename... Args,
-              std::enable_if_t<detail::can_emplace<storage_type, void, Args &&...>::value, int> = 0>
+    template <
+        typename... Args,
+        std::enable_if_t<detail::can_emplace<storage_type, void, Args &&...>::value, int> = 0>
     constexpr T &emplace(Args &&...args)
     {
         return m_storage.emplace(compat::forward<Args>(args)...);
@@ -2372,8 +2420,8 @@ public:
 };
 
 template <typename T, typename LeftPolicy, typename RightPolicy>
-[[nodiscard]] constexpr bool operator==(const optional<T, LeftPolicy>  &lhs,
-                                        const optional<T, RightPolicy> &rhs)
+[[nodiscard]] constexpr bool operator==(
+    const optional<T, LeftPolicy> &lhs, const optional<T, RightPolicy> &rhs)
 {
     if (lhs.has_value() != rhs.has_value())
         return false;
@@ -2382,15 +2430,15 @@ template <typename T, typename LeftPolicy, typename RightPolicy>
 }
 
 template <typename T, typename Policy>
-[[nodiscard]] constexpr bool operator==(const optional<T, Policy> &value,
-                                        compat::nullopt_t) noexcept
+[[nodiscard]] constexpr bool operator==(
+    const optional<T, Policy> &value, compat::nullopt_t) noexcept
 {
     return !value.has_value();
 }
 
 template <typename T, typename Policy>
-[[nodiscard]] constexpr bool operator==(compat::nullopt_t,
-                                        const optional<T, Policy> &value) noexcept
+[[nodiscard]] constexpr bool operator==(
+    compat::nullopt_t, const optional<T, Policy> &value) noexcept
 {
     return !value.has_value();
 }
@@ -2408,8 +2456,8 @@ template <typename T, typename Policy>
 }
 
 template <typename T, typename Policy>
-constexpr void swap(optional<T, Policy> &lhs,
-                    optional<T, Policy> &rhs) noexcept(noexcept(lhs.swap(rhs)))
+constexpr void swap(optional<T, Policy> &lhs, optional<T, Policy> &rhs) noexcept(
+    noexcept(lhs.swap(rhs)))
 {
     lhs.swap(rhs);
 }
@@ -2421,13 +2469,14 @@ constexpr void swap(optional<T, Policy> &lhs,
 // =================================================================================================
 
 template <typename T>
-using niche_policy_t = std::conditional_t<std::is_lvalue_reference_v<T>,
-                                          storage::nonnull_pointer_policy<stored_type_t<T>>,
-                                          storage::default_policy_t<stored_type_t<T>>>;
+using niche_policy_t = std::conditional_t<
+    std::is_lvalue_reference_v<T>, storage::nonnull_pointer_policy<stored_type_t<T>>,
+    storage::default_policy_t<stored_type_t<T>>>;
 
-template <typename T, typename E,
-          bool Trivial = std::is_trivially_destructible_v<wrapper::Ok<T>> &&
-                         std::is_trivially_destructible_v<wrapper::Err<E>>>
+template <
+    typename T, typename E,
+    bool Trivial = std::is_trivially_destructible_v<wrapper::Ok<T>> &&
+                   std::is_trivially_destructible_v<wrapper::Err<E>>>
 union general_result_data_union;
 
 template <typename T, typename E>
@@ -2435,7 +2484,7 @@ union general_result_data_union<T, E, true> {
     wrapper::Ok<T>  ok;
     wrapper::Err<E> err;
 
-    constexpr general_result_data_union() noexcept
+    CPP_RESULT_CONSTEXPR_LEAST_CPP20 general_result_data_union() noexcept
     {
     }
 
@@ -2447,7 +2496,7 @@ union general_result_data_union<T, E, false> {
     wrapper::Ok<T>  ok;
     wrapper::Err<E> err;
 
-    constexpr general_result_data_union() noexcept
+    CPP_RESULT_CONSTEXPR_LEAST_CPP20 general_result_data_union() noexcept
     {
     }
 
@@ -2458,8 +2507,9 @@ union general_result_data_union<T, E, false> {
 
 template <typename T, typename E>
 class general_result_storage_core {
-    static_assert(!std::is_void_v<T> && !std::is_void_v<E>,
-                  "Primary general_result_storage requires non-void T and E.");
+    static_assert(
+        !std::is_void_v<T> && !std::is_void_v<E>,
+        "Primary general_result_storage requires non-void T and E.");
 
 protected:
     general_result_data_union<T, E> m_data;
@@ -2528,9 +2578,10 @@ protected:
             destroy_active();
             construct_in_place(slot, compat::move(staged));
         } else {
-            static_assert(std::is_nothrow_move_constructible_v<current>,
-                          "Cross-arm assignment needs one of the two payloads to be nothrow "
-                          "move constructible, otherwise a throw leaves no active member.");
+            static_assert(
+                std::is_nothrow_move_constructible_v<current>,
+                "Cross-arm assignment needs one of the two payloads to be nothrow "
+                "move constructible, otherwise a throw leaves no active member.");
 #if CPP_RESULT_HAS_EXCEPTIONS
             current rollback(compat::move(current_state<!ToOk>()));
 
@@ -2623,8 +2674,10 @@ public:
         if constexpr (resolve_plan<T, U>::binds_reference) {
             construct_in_place(compat::addressof(m_data.ok), resolve_ok<T>(compat::move(ok)));
         } else {
-            construct_in_place(compat::addressof(m_data.ok), compat::in_place,
-                               take_payload(compat::move(ok)));
+            construct_in_place(
+                compat::addressof(m_data.ok),
+                compat::in_place,
+                take_payload(compat::move(ok)));
         }
     }
 
@@ -2635,13 +2688,15 @@ public:
         if constexpr (resolve_plan<E, G>::binds_reference) {
             construct_in_place(compat::addressof(m_data.err), resolve_err<E>(compat::move(err)));
         } else {
-            construct_in_place(compat::addressof(m_data.err), compat::in_place,
-                               take_payload(compat::move(err)));
+            construct_in_place(
+                compat::addressof(m_data.err),
+                compat::in_place,
+                take_payload(compat::move(err)));
         }
     }
 
-    constexpr general_result_storage_core(copy_construct_tag,
-                                          const general_result_storage_core &other)
+    constexpr general_result_storage_core(
+        copy_construct_tag, const general_result_storage_core &other)
         : m_ok(other.m_ok)
     {
         if (m_ok) {
@@ -2651,11 +2706,9 @@ public:
         }
     }
 
-    constexpr general_result_storage_core(
-        move_construct_tag,
-        general_result_storage_core
-            &&other) noexcept(std::is_nothrow_move_constructible_v<wrapper::Ok<T>> &&
-                              std::is_nothrow_move_constructible_v<wrapper::Err<E>>)
+    constexpr general_result_storage_core(move_construct_tag, general_result_storage_core &&other) noexcept(
+        std::is_nothrow_move_constructible_v<wrapper::Ok<T>> &&
+        std::is_nothrow_move_constructible_v<wrapper::Err<E>>)
         : m_ok(other.m_ok)
     {
         if (m_ok) {
@@ -2737,9 +2790,10 @@ public:
     }
 };
 
-template <typename T, typename E,
-          bool TrivialDtor = std::is_trivially_destructible_v<wrapper::Ok<T>> &&
-                             std::is_trivially_destructible_v<wrapper::Err<E>>>
+template <
+    typename T, typename E,
+    bool TrivialDtor = std::is_trivially_destructible_v<wrapper::Ok<T>> &&
+                       std::is_trivially_destructible_v<wrapper::Err<E>>>
 class general_result_storage_dtor_layer;
 
 template <typename T, typename E>
@@ -2800,28 +2854,28 @@ inline constexpr bool general_triv_dtor = std::is_trivially_destructible_v<wrapp
                                           std::is_trivially_destructible_v<wrapper::Err<E>>;
 
 template <typename T, typename E>
-using general_result_copy_ctor_layer =
-    copy_ctor_layer<general_result_storage_dtor_layer<T, E>, general_copy_constructible<T, E>,
-                    general_triv_copy<T, E>>;
+using general_result_copy_ctor_layer = copy_ctor_layer<
+    general_result_storage_dtor_layer<T, E>, general_copy_constructible<T, E>,
+    general_triv_copy<T, E>>;
 
 template <typename T, typename E>
-using general_result_move_ctor_layer =
-    move_ctor_layer<general_result_copy_ctor_layer<T, E>, general_move_constructible<T, E>,
-                    general_triv_move<T, E>>;
+using general_result_move_ctor_layer = move_ctor_layer<
+    general_result_copy_ctor_layer<T, E>, general_move_constructible<T, E>,
+    general_triv_move<T, E>>;
 
 template <typename T, typename E>
-using general_result_copy_assign_layer =
-    copy_assign_layer<general_result_move_ctor_layer<T, E>, general_copy_constructible<T, E>,
-                      general_triv_copy<T, E> && general_triv_dtor<T, E> &&
-                          std::is_trivially_copy_assignable_v<wrapper::Ok<T>> &&
-                          std::is_trivially_copy_assignable_v<wrapper::Err<E>>>;
+using general_result_copy_assign_layer = copy_assign_layer<
+    general_result_move_ctor_layer<T, E>, general_copy_constructible<T, E>,
+    general_triv_copy<T, E> && general_triv_dtor<T, E> &&
+        std::is_trivially_copy_assignable_v<wrapper::Ok<T>> &&
+        std::is_trivially_copy_assignable_v<wrapper::Err<E>>>;
 
 template <typename T, typename E>
-using general_result_storage_impl =
-    move_assign_layer<general_result_copy_assign_layer<T, E>, general_move_constructible<T, E>,
-                      general_triv_move<T, E> && general_triv_dtor<T, E> &&
-                          std::is_trivially_move_assignable_v<wrapper::Ok<T>> &&
-                          std::is_trivially_move_assignable_v<wrapper::Err<E>>>;
+using general_result_storage_impl = move_assign_layer<
+    general_result_copy_assign_layer<T, E>, general_move_constructible<T, E>,
+    general_triv_move<T, E> && general_triv_dtor<T, E> &&
+        std::is_trivially_move_assignable_v<wrapper::Ok<T>> &&
+        std::is_trivially_move_assignable_v<wrapper::Err<E>>>;
 
 template <typename T, typename E>
 class general_result_storage : public general_result_storage_impl<T, E> {
@@ -2900,8 +2954,9 @@ public:
     constexpr tagged_ref_storage(ok_arm_t, T *p) noexcept
         : m_ptr(p)
     {
-        CPP_RESULT_ASSERT((reinterpret_cast<word>(p) & word{1}) == 0 &&
-                          "Ok pointer is not aligned; the low tag bit is occupied.");
+        CPP_RESULT_ASSERT(
+            (reinterpret_cast<word>(p) & word{1}) == 0 &&
+            "Ok pointer is not aligned; the low tag bit is occupied.");
     }
 
     template <bool P = paired, std::enable_if_t<!P, int> = 0>
@@ -2914,8 +2969,9 @@ public:
     constexpr tagged_ref_storage(err_arm_t, err_object *e) noexcept
         : m_rep(reinterpret_cast<word>(e) | word{1})
     {
-        CPP_RESULT_ASSERT((reinterpret_cast<word>(e) & word{1}) == 0 &&
-                          "Err pointer is not aligned; the low tag bit is occupied.");
+        CPP_RESULT_ASSERT(
+            (reinterpret_cast<word>(e) & word{1}) == 0 &&
+            "Err pointer is not aligned; the low tag bit is occupied.");
     }
 
     tagged_ref_storage(const tagged_ref_storage &) = default;
@@ -2976,10 +3032,10 @@ public:
 
 template <typename T, typename E>
 class result_storage<T &, E>
-    : public std::conditional_t<ref_partition_viable<T, E>, tagged_ref_storage<T, E>,
-                                general_result_storage<T &, E>> {
-    using base = std::conditional_t<ref_partition_viable<T, E>, tagged_ref_storage<T, E>,
-                                    general_result_storage<T &, E>>;
+    : public std::conditional_t<
+          ref_partition_viable<T, E>, tagged_ref_storage<T, E>, general_result_storage<T &, E>> {
+    using base = std::conditional_t<
+        ref_partition_viable<T, E>, tagged_ref_storage<T, E>, general_result_storage<T &, E>>;
 
 public:
     using base::base;
@@ -3139,8 +3195,8 @@ public:
             m_err = compat::move(resolved.value);
         }
 
-        CPP_RESULT_ASSERT(m_err.has_value() &&
-                          "Err value equals the reserved empty representation.");
+        CPP_RESULT_ASSERT(
+            m_err.has_value() && "Err value equals the reserved empty representation.");
     }
 
     result_storage(const result_storage &) = default;
@@ -3255,10 +3311,11 @@ struct caller {
     const char *file;
     const char *function;
 
-    constexpr caller(const char *file = __builtin_FILE(),
-                     const char *function = __builtin_FUNCTION()) noexcept
-        : file(file),
-          function(function)
+    constexpr caller(
+        const char *file_name = __builtin_FILE(),
+        const char *function_name = __builtin_FUNCTION()) noexcept
+        : file(file_name),
+          function(function_name)
     {
     }
 };
@@ -3337,8 +3394,10 @@ public:
     constexpr decltype(auto) unwrap_ref(detail::caller _loc = {}) &
     {
         if (!is_ok())
-            CPP_RESULT_ERROR(_loc.file, _loc.function,
-                             "Tried to unwrap_ref a Result containing an error");
+            CPP_RESULT_ERROR(
+                _loc.file,
+                _loc.function,
+                "Tried to unwrap_ref a Result containing an error");
 
         return storage_ref().ok_ref();
     }
@@ -3347,8 +3406,10 @@ public:
     constexpr decltype(auto) unwrap_ref(detail::caller _loc = {}) const &
     {
         if (!is_ok())
-            CPP_RESULT_ERROR(_loc.file, _loc.function,
-                             "Tried to unwrap_ref a Result containing an error");
+            CPP_RESULT_ERROR(
+                _loc.file,
+                _loc.function,
+                "Tried to unwrap_ref a Result containing an error");
 
         return storage_ref().ok_ref();
     }
@@ -3379,8 +3440,10 @@ public:
     constexpr void unwrap(detail::caller _loc = {}) const &
     {
         if (!is_ok())
-            CPP_RESULT_ERROR(_loc.file, _loc.function,
-                             "Tried to unwrap a Result containing an error");
+            CPP_RESULT_ERROR(
+                _loc.file,
+                _loc.function,
+                "Tried to unwrap a Result containing an error");
     }
 
     template <typename U = T, std::enable_if_t<std::is_void_v<U>, int> = 0>
@@ -3404,8 +3467,10 @@ public:
     constexpr decltype(auto) unwrap(detail::caller _loc = {}) &
     {
         if (!is_ok())
-            CPP_RESULT_ERROR(_loc.file, _loc.function,
-                             "Tried to unwrap a Result containing an error");
+            CPP_RESULT_ERROR(
+                _loc.file,
+                _loc.function,
+                "Tried to unwrap a Result containing an error");
 
         return storage_ref().ok_ref();
     }
@@ -3414,8 +3479,10 @@ public:
     constexpr decltype(auto) unwrap(detail::caller _loc = {}) const &
     {
         if (!is_ok())
-            CPP_RESULT_ERROR(_loc.file, _loc.function,
-                             "Tried to unwrap a Result containing an error");
+            CPP_RESULT_ERROR(
+                _loc.file,
+                _loc.function,
+                "Tried to unwrap a Result containing an error");
 
         return storage_ref().ok_ref();
     }
@@ -3423,8 +3490,10 @@ public:
     constexpr decltype(auto) unwrap(detail::caller _loc = {}) &&
     {
         if (!is_ok())
-            CPP_RESULT_ERROR(_loc.file, _loc.function,
-                             "Tried to unwrap a Result containing an error");
+            CPP_RESULT_ERROR(
+                _loc.file,
+                _loc.function,
+                "Tried to unwrap a Result containing an error");
 
         if constexpr (!std::is_void_v<T>)
             return compat::move(*this).storage_ref().take_ok();
@@ -3450,7 +3519,7 @@ public:
     }
 
     template <typename G = E, std::enable_if_t<!std::is_void_v<G>, int> = 0>
-    decltype(auto) unwrap_err(detail::caller _loc = {}) &
+    constexpr decltype(auto) unwrap_err(detail::caller _loc = {}) &
     {
         if (!is_err())
             CPP_RESULT_ERROR(_loc.file, _loc.function, "Tried to unwrap_err an Ok Result");
@@ -3496,16 +3565,18 @@ public:
             return compat::move(*this).storage_ref().take_err();
     }
 
-    template <typename U,
-              std::enable_if_t<!std::is_void_v<T> && std::is_constructible_v<T, U &&>, int> = 0>
+    template <
+        typename U,
+        std::enable_if_t<!std::is_void_v<T> && std::is_constructible_v<T, U &&>, int> = 0>
     constexpr T unwrap_or(U &&fallback) const &
     {
         return is_err() ? static_cast<T>(compat::forward<U>(fallback))
                         : detail::resolve_expression<T>(storage_ref().ok_ref());
     }
 
-    template <typename U,
-              std::enable_if_t<!std::is_void_v<T> && std::is_constructible_v<T, U &&>, int> = 0>
+    template <
+        typename U,
+        std::enable_if_t<!std::is_void_v<T> && std::is_constructible_v<T, U &&>, int> = 0>
     constexpr T unwrap_or(U &&fallback) &&
     {
         return is_err()
@@ -3513,18 +3584,22 @@ public:
                    : detail::resolve_expression<T>(compat::move(*this).storage_ref().take_ok());
     }
 
-    template <typename U = T, std::enable_if_t<!std::is_void_v<U> && !std::is_reference_v<U> &&
-                                                   std::is_default_constructible_v<U>,
-                                               int> = 0>
+    template <
+        typename U = T,
+        std::enable_if_t<
+            !std::is_void_v<U> && !std::is_reference_v<U> && std::is_default_constructible_v<U>,
+            int> = 0>
     constexpr U unwrap_or_default() const &
     {
         return is_err() ? U{}  //
                         : detail::resolve_expression<U>(storage_ref().ok_ref());
     }
 
-    template <typename U = T, std::enable_if_t<!std::is_void_v<U> && !std::is_reference_v<U> &&
-                                                   std::is_default_constructible_v<U>,
-                                               int> = 0>
+    template <
+        typename U = T,
+        std::enable_if_t<
+            !std::is_void_v<U> && !std::is_reference_v<U> && std::is_default_constructible_v<U>,
+            int> = 0>
     constexpr U unwrap_or_default() &&
     {
         return is_err()
@@ -3546,10 +3621,12 @@ public:
         if constexpr (std::is_void_v<E>) {
             throw detail::bad_result_access{};
         } else {
-            static_assert(!std::is_lvalue_reference_v<E>,
-                          "unwrap_or_throw() is disabled for Result<T, E&>.");
-            static_assert(std::is_base_of_v<std::exception, std::remove_reference_t<E>>,
-                          "unwrap_or_throw() requires E to derive from std::exception.");
+            static_assert(
+                !std::is_lvalue_reference_v<E>,
+                "unwrap_or_throw() is disabled for Result<T, E&>.");
+            static_assert(
+                std::is_base_of_v<std::exception, std::remove_reference_t<E>>,
+                "unwrap_or_throw() requires E to derive from std::exception.");
 
             throw storage_ref().err_ref();
         }
@@ -3568,10 +3645,12 @@ public:
         if constexpr (std::is_void_v<E>) {
             throw detail::bad_result_access{};
         } else {
-            static_assert(!std::is_lvalue_reference_v<E>,
-                          "unwrap_or_throw() is disabled for Result<T, E&>.");
-            static_assert(std::is_base_of_v<std::exception, std::remove_reference_t<E>>,
-                          "unwrap_or_throw() requires E to derive from std::exception.");
+            static_assert(
+                !std::is_lvalue_reference_v<E>,
+                "unwrap_or_throw() is disabled for Result<T, E&>.");
+            static_assert(
+                std::is_base_of_v<std::exception, std::remove_reference_t<E>>,
+                "unwrap_or_throw() requires E to derive from std::exception.");
 
             throw storage_ref().err_ref();
         }
@@ -3590,10 +3669,12 @@ public:
         if constexpr (std::is_void_v<E>) {
             throw detail::bad_result_access{};
         } else {
-            static_assert(!std::is_lvalue_reference_v<E>,
-                          "unwrap_or_throw() is disabled for Result<T, E&>.");
-            static_assert(std::is_base_of_v<std::exception, std::remove_reference_t<E>>,
-                          "unwrap_or_throw() requires E to derive from std::exception.");
+            static_assert(
+                !std::is_lvalue_reference_v<E>,
+                "unwrap_or_throw() is disabled for Result<T, E&>.");
+            static_assert(
+                std::is_base_of_v<std::exception, std::remove_reference_t<E>>,
+                "unwrap_or_throw() requires E to derive from std::exception.");
 
             throw compat::move(*this).storage_ref().take_err();
         }
@@ -3639,8 +3720,9 @@ public:
     // map
     // =============================================================================================
 
-    template <typename Fn, typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
-              std::enable_if_t<Call::legal, int> = 0>
+    template <
+        typename Fn, typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
+        std::enable_if_t<Call::legal, int> = 0>
     [[nodiscard]] constexpr auto map(Fn &&fn) &&
     {
         using RawReturn = typename Call::result_type;
@@ -3670,8 +3752,9 @@ public:
     // map_err
     // =============================================================================================
 
-    template <typename Fn, typename Call = detail::err_invoke_plan<E, storage, Fn &&>,
-              std::enable_if_t<Call::legal, int> = 0>
+    template <
+        typename Fn, typename Call = detail::err_invoke_plan<E, storage, Fn &&>,
+        std::enable_if_t<Call::legal, int> = 0>
     [[nodiscard]] constexpr auto map_err(Fn &&fn) &&
     {
         using RawReturn = typename Call::result_type;
@@ -3701,22 +3784,24 @@ public:
     // map_or
     // =============================================================================================
 
-    template <typename Fn, typename Fallback,
-              typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
-              std::enable_if_t<Call::legal, int> = 0>
+    template <
+        typename Fn, typename Fallback, typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
+        std::enable_if_t<Call::legal, int> = 0>
     [[nodiscard]] constexpr decltype(auto) map_or(Fn &&fn, Fallback &&fallback) &&
     {
         using RawReturn = typename Call::result_type;
 
-        static_assert(!std::is_void_v<RawReturn>,
-                      "map_or requires a value-returning callback. Use map_or_else for void.");
+        static_assert(
+            !std::is_void_v<RawReturn>,
+            "map_or requires a value-returning callback. Use map_or_else for void.");
 
         if constexpr (!std::is_void_v<RawReturn>) {
             using Output = detail::map_output_t<RawReturn, T>;
             using FallbackSource = detail::captured_type_t<Fallback &&>;
 
-            static_assert(detail::resolve_plan<Output, FallbackSource>::legal,
-                          "map_or fallback cannot be safely resolved to the callback output type.");
+            static_assert(
+                detail::resolve_plan<Output, FallbackSource>::legal,
+                "map_or fallback cannot be safely resolved to the callback output type.");
 
             if (is_ok()) {
                 decltype(auto) transformed =
@@ -3733,18 +3818,19 @@ public:
     // map_or_else
     // =============================================================================================
 
-    template <typename Fn, typename FnOther,
-              typename OkCall = detail::ok_invoke_plan<T, storage, Fn &&>,
-              typename ErrCall = detail::err_invoke_plan<E, storage, FnOther &&>,
-              std::enable_if_t<OkCall::legal && ErrCall::legal, int> = 0>
+    template <
+        typename Fn, typename FnOther, typename OkCall = detail::ok_invoke_plan<T, storage, Fn &&>,
+        typename ErrCall = detail::err_invoke_plan<E, storage, FnOther &&>,
+        std::enable_if_t<OkCall::legal && ErrCall::legal, int> = 0>
     [[nodiscard]] constexpr auto map_or_else(Fn &&fn, FnOther &&other) &&
     {
         using OkRet = typename OkCall::result_type;
         using ErrRet = typename ErrCall::result_type;
         using Common = detail::common_value_plan<OkRet, ErrRet>;
 
-        static_assert(Common::legal,
-                      "map_or_else callbacks must both return void or have a common value type.");
+        static_assert(
+            Common::legal,
+            "map_or_else callbacks must both return void or have a common value type.");
 
         if constexpr (std::is_void_v<OkRet> && std::is_void_v<ErrRet>) {
             if (is_ok()) {
@@ -3768,24 +3854,27 @@ public:
     // and_then
     // =============================================================================================
 
-    template <typename Fn, typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
-              std::enable_if_t<Call::legal, int> = 0>
+    template <
+        typename Fn, typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
+        std::enable_if_t<Call::legal, int> = 0>
     [[nodiscard]] constexpr auto and_then(Fn &&fn) &&
     {
-        using RawOutput = typename Call::result_type;
+        using RawOutput = typename Call::invoke_type;
         using Output = detail::remove_cvref_t<RawOutput>;
 
         if constexpr (!detail::is_result_v<Output>) {
             static_assert(detail::is_result_v<Output>, "and_then callback must return a Result.");
         } else {
-            static_assert(!std::is_reference_v<RawOutput>,
-                          "and_then callback must return its Result by value.");
+            static_assert(
+                !std::is_reference_v<RawOutput>,
+                "and_then callback must return its Result by value.");
 
             using OutputError = detail::result_err_t<Output>;
             using PropagateErr = detail::err_propagation_plan<E, OutputError, storage>;
 
-            static_assert(PropagateErr::legal,
-                          "The source Err branch cannot be propagated into the and_then output.");
+            static_assert(
+                PropagateErr::legal,
+                "The source Err branch cannot be propagated into the and_then output.");
 
             if constexpr (PropagateErr::legal) {
                 if (is_err())
@@ -3800,24 +3889,27 @@ public:
     // or_else
     // =============================================================================================
 
-    template <typename Fn, typename Call = detail::err_invoke_plan<E, storage, Fn &&>,
-              std::enable_if_t<Call::legal, int> = 0>
+    template <
+        typename Fn, typename Call = detail::err_invoke_plan<E, storage, Fn &&>,
+        std::enable_if_t<Call::legal, int> = 0>
     [[nodiscard]] constexpr auto or_else(Fn &&fn) &&
     {
-        using RawOutput = typename Call::result_type;
+        using RawOutput = typename Call::invoke_type;
         using Output = detail::remove_cvref_t<RawOutput>;
 
         if constexpr (!detail::is_result_v<Output>) {
             static_assert(detail::is_result_v<Output>, "or_else callback must return a Result.");
         } else {
-            static_assert(!std::is_reference_v<RawOutput>,
-                          "or_else callback must return its Result by value.");
+            static_assert(
+                !std::is_reference_v<RawOutput>,
+                "or_else callback must return its Result by value.");
 
             using OutputOk = detail::result_ok_t<Output>;
             using PropagateOk = detail::ok_propagation_plan<T, OutputOk, storage>;
 
-            static_assert(PropagateOk::legal,
-                          "The source Ok branch cannot be propagated into the or_else output.");
+            static_assert(
+                PropagateOk::legal,
+                "The source Ok branch cannot be propagated into the or_else output.");
 
             if constexpr (PropagateOk::legal) {
                 if (is_ok())

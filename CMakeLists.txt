@@ -3,9 +3,15 @@ cmake_minimum_required(VERSION 3.23)
 # The version lives in the header only; read it from there so the two can't drift.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/cpp/result/result.hpp" _cpp_result_header)
 foreach (_part MAJOR MINOR PATCH)
-    string(REGEX MATCH "#define CPP_RESULT_VERSION_${_part} +([0-9]+)" _ "${_cpp_result_header}")
+    string(REGEX MATCH "#[ \t]*define[ \t]+CPP_RESULT_VERSION_${_part}[ \t]+([0-9]+)"
+            _cpp_result_match "${_cpp_result_header}")
+    if (NOT _cpp_result_match)
+        message(FATAL_ERROR
+                "Could not parse CPP_RESULT_VERSION_${_part} from include/cpp/result/result.hpp")
+    endif ()
     set(_cpp_result_${_part} "${CMAKE_MATCH_1}")
 endforeach ()
+unset(_cpp_result_match)
 unset(_cpp_result_header)
 
 project(cpp_result
@@ -35,12 +41,11 @@ target_compile_features(result INTERFACE cxx_std_17)
 # ==================================================================================================
 
 if (PROJECT_IS_TOP_LEVEL)
-    option(CPP_RESULT_ENABLE_CLANG_TIDY "Enable clang-tidy" OFF)
-    option(CPP_RESULT_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+    option(CPP_RESULT_ENABLE_CLANG_TIDY "Run clang-tidy over the test targets" OFF)
+    option(CPP_RESULT_ENABLE_SANITIZERS "Build tests with AddressSanitizer and UBSan" OFF)
 
-    if (CPP_RESULT_ENABLE_CLANG_TIDY)
-        find_program(CPP_RESULT_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
-    endif ()
+    # For clangd and clang-tidy.
+    set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
     include(CTest)
     if (BUILD_TESTING)

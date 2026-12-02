@@ -1,0 +1,42 @@
+default_install_hook_types: [pre-commit]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v21.1.8
+    hooks:
+      - id: clang-format
+        types_or: [c++, c]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: no-commit-to-branch  # protects master/main
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+      - id: check-yaml
+      - id: detect-private-key
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+
+  # Prebuilt actionlint binary from PyPI; the upstream hook builds from Go source.
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: v1.7.12.25
+    hooks:
+      - id: actionlint
+
+  - repo: local
+    hooks:
+      # The header's CPP_RESULT_VERSION_* macros are the single source of truth; this rewrites
+      # the version references in README.md to match them.
+      - id: sync-version
+        name: sync version references
+        entry: scripts/sync-version.py
+        language: script
+        files: ^(include/cpp/result/result\.hpp|README\.md)$
+        pass_filenames: false

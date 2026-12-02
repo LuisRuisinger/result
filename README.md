@@ -149,6 +149,8 @@ CMake options (top-level builds only, except `CPP_RESULT_INSTALL`):
 | `CPP_RESULT_INSTALL` | on when top-level | Generate install rules |
 | `CPP_RESULT_ENABLE_CLANG_TIDY` | `OFF` | Run clang-tidy over the test targets |
 | `CPP_RESULT_ENABLE_SANITIZERS` | `OFF` | Build tests with ASan + UBSan |
+| `CPP_RESULT_TEST_STANDARDS` | `17;23` | C++ standards each test is built for |
+| `CPP_RESULT_WARNINGS_AS_ERRORS` | `ON` | Treat warnings as errors in the test suite |
 
 ## License
 

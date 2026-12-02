@@ -1,0 +1,19 @@
+name: version check
+
+on:
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags are needed to compare against the latest release
+
+      - name: Check version is unchanged or a valid release
+        run: python3 scripts/versioning.py check

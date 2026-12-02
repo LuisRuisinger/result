@@ -27,3 +27,6 @@ compile_commands.json
 *.so
 *.gcda
 *.gcno
+
+# Python
+__pycache__/
