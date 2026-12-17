@@ -79,6 +79,36 @@ int main() {
 }
 ```
 
+## Propagating errors
+
+`CPP_RESULT_TRY` unwraps a Result or returns its error from the enclosing function, like Rust's `?`:
+
+```cpp
+Result<Config, Error> load(std::string_view path)
+{
+    std::string text = CPP_RESULT_TRY(read_file(path));  // returns the Err, or yields the value
+    Config config = CPP_RESULT_TRY(parse(text));
+    CPP_RESULT_TRY(validate(config));                     // Result<void, Error>: just propagates
+    return Ok(std::move(config));
+}
+```
+
+The error converts into the enclosing function's error type. The expression is evaluated once; a
+temporary's value and error are moved once, a named Result is copied from and left intact.
+
+A statement expression cannot yield a reference, so for a `Result<T&, E>` the macro yields a
+`cpp::result::try_reference<T>`, which converts to `T&`:
+
+```cpp
+Item &item = CPP_RESULT_TRY(find(key));  // refers to the original object
+auto held = CPP_RESULT_TRY(find(key));   // try_reference<Item>: use held.get(), *held or held->name
+```
+
+It is a GNU statement expression, available with GCC and Clang only; test `#ifdef CPP_RESULT_TRY`
+in portable code. A lambda using it needs an explicit return type. In a constant expression
+(C++20) only the Ok path works: the compilers cannot evaluate a return from inside a statement
+expression.
+
 ## Namespace
 
 The library lives in `cpp::result`, mirrored by the include path `<cpp/result/result.hpp>`.
@@ -116,7 +146,31 @@ implementation:
 The default freestanding implementation traps via `__builtin_trap()`.
 
 `unwrap_or_throw()` is only available for hosted builds with exceptions enabled, and requires `E`
-to derive from `std::exception`.
+to derive from `std::exception`; the error is thrown as its own type. A `Result<T, void>` holding an
+Err throws `cpp::result::bad_result_access`.
+
+## constexpr
+
+From C++20, `Result` works in constant expressions, hosted and freestanding (with a standard library
+whose `<memory>` provides `std::construct_at`). `CPP_RESULT_HAS_CONSTEXPR` is `1` when that is the case.
+
+```cpp
+constexpr int half(int v)
+{
+    return cpp::result::Result<int, int>(cpp::result::Ok(v)).map([](int x) { return x / 2; }).unwrap();
+}
+
+static_assert(half(4) == 2);
+```
+
+A few storage strategies stay runtime-only, because constant evaluation forbids what they rely on:
+
+- niche storage for `bool` and pointers (`Result<bool, void>`, `Result<T *, void>`), which reserve a
+  bit pattern that is not a valid value of the type;
+- references paired with a small or reference error (`Result<T &, E &>`, `Result<T &, int>`), which tag
+  the pointer's low bit.
+
+C++17 builds are runtime-only: beginning an object's lifetime at compile time needs `std::construct_at`.
 
 ## Notes
 
@@ -127,7 +181,14 @@ auto value = std::move(result).unwrap();
 ```
 
 Inspection methods such as `is_ok`, `is_err`, `unwrap_ref`, and `unwrap_err_ref` do not consume the
-result.
+result. `unwrap_ref` and `unwrap_err_ref` borrow, so they are only available on lvalues: on a
+temporary the reference would dangle once bound. Consume a temporary with `unwrap()` instead, which
+returns by value:
+
+```cpp
+make().unwrap_ref();  // error: use of deleted function
+make().unwrap();      // ok
+```
 
 Everything under `cpp::result::detail` is an implementation detail and is not part of the public
 API. The public surface is `Result`, the `Ok` / `Err` factories, and the `cpp::result::wrapper`
@@ -139,6 +200,7 @@ types they return.
 | --- | --- | --- |
 | `CPP_RESULT_NAMESPACE` | `cpp::result` | Relocates the library's namespace |
 | `CPP_RESULT_ERROR(...)` | `std::cerr` + `std::terminate` (hosted), `__builtin_trap()` (freestanding) | Unrecoverable error path |
+| `CPP_RESULT_TRY(expr)` | defined with GCC and Clang | Error propagation, see above |
 | `CPP_RESULT_ASSERT(c)` | `assert` (hosted), trap on failure (freestanding) | Internal assertions |
 | `ENUM_SENTINEL_PROBE_CANDIDATE_COUNT` | `32` | Enum niche probe depth; lower reduces compile time |
 

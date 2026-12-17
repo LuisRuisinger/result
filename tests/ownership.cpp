@@ -42,6 +42,83 @@ bool values_are_moved_and_destroyed_once()
     return true;
 }
 
+// Constructing goes temporary -> wrapper -> storage, so 2 moves is the floor; every further step
+// should cost exactly the moves it needs. Regression for the extra temporaries and re-wrapping.
+template <typename Fn>
+int moves_for(Fn &&fn)
+{
+    test::reset_tracking();
+    fn();
+    return tracking().moves;
+}
+
+bool no_extra_moves()
+{
+    CHECK(moves_for([] { both r = Ok(tracked(1)); }) == 2);
+    CHECK(moves_for([] { Result<tracked, void> r = Ok(tracked(1)); }) == 2);
+    CHECK(moves_for([] { tracked t = both(Ok(tracked(1))).unwrap(); }) == 3);
+    CHECK(moves_for([] { tracked t = both(Ok(tracked(1))).unwrap_or(tracked(2)); }) == 3);
+
+    // The callback borrows the payload in place, and its result is constructed directly in the new
+    // storage: the only move left per step is the one inside the callback (return std::move(t)).
+    CHECK(moves_for([] {
+              auto r = both(Ok(tracked(1))).map([](const tracked &t) { return t.value; });
+          }) == 2);
+    CHECK(moves_for([] {
+              auto r = both(Ok(tracked(1))).map([](tracked &&t) { return std::move(t); });
+          }) == 3);
+
+    CHECK(moves_for([] {
+              auto r = both(Ok(tracked(1)))
+                           .map([](tracked &&t) { return std::move(t); })
+                           .map([](tracked &&t) { return std::move(t); })
+                           .map([](tracked &&t) { return std::move(t); });
+          }) == 5);
+    CHECK(moves_for([] {
+              tracked t =
+                  both(Ok(tracked(1))).map_or([](tracked &&x) { return std::move(x); }, tracked(2));
+          }) == 3);
+
+    // The untouched branch moves straight into the new Result.
+    CHECK(moves_for([] {
+              auto r = both(Err(tracked(1))).map([](tracked &&t) { return std::move(t); });
+          }) == 3);
+    CHECK(moves_for([] {
+              auto r = both(Err(tracked(1))).and_then([](tracked &&t) {
+                  return both(Ok(std::move(t)));
+              });
+          }) == 3);
+
+    return true;
+}
+
+// A map result that is never moved can be a type that cannot move at all.
+struct pinned {
+    int value;
+    explicit pinned(int v) noexcept
+        : value(v)
+    {
+    }
+    pinned(pinned &&) = delete;
+    pinned(const pinned &) = delete;
+    pinned &operator=(pinned &&) = delete;
+    pinned &operator=(const pinned &) = delete;
+    ~pinned() = default;
+};
+
+bool non_movable_map_results()
+{
+    auto two_sided = Result<int, long>(Ok(2)).map([](int v) { return pinned(v); });
+    auto one_sided = Result<int, void>(Ok(3)).map([](int v) { return pinned(v); });
+    auto err_side =
+        Result<int, long>(Err(4L)).map_err([](long e) { return pinned(static_cast<int>(e)); });
+    CHECK(two_sided.unwrap_ref().value == 2);
+    CHECK(one_sided.unwrap_ref().value == 3);
+    CHECK(err_side.unwrap_err_ref().value == 4);
+
+    return true;
+}
+
 bool references_keep_their_referent()
 {
     int  target = 1;
@@ -82,6 +159,8 @@ bool no_dangling_from_value_payloads()
 int main()
 {
     values_are_moved_and_destroyed_once();
+    no_extra_moves();
+    non_movable_map_results();
     references_keep_their_referent();
     no_dangling_from_value_payloads();
 

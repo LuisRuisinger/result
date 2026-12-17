@@ -92,7 +92,10 @@ bool unwrap_or_throw()
         static_cast<void>(
             Result<int, std::runtime_error>(Err(std::runtime_error("boom"))).unwrap_or_throw());
     }));
-    CHECK(throws<std::exception>([] { Result<void, void>(Err()).unwrap_or_throw(); }));
+    // An Err without a payload throws the library's own, public exception type.
+    CHECK(throws<cpp::result::bad_result_access>([] {
+        Result<void, void>(Err()).unwrap_or_throw();
+    }));
 
     return true;
 }

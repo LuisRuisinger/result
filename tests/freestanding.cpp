@@ -26,6 +26,22 @@ Result<int, long> half(int v)
     return Ok(v / 2);
 }
 
+// Constant evaluation in a freestanding build (std::construct_at from <memory> where available).
+TEST_CONSTEXPR bool constant_evaluation()
+{
+    CHECK(Result<int, long>(Ok(4)).map([](int v) { return v / 2; }).unwrap() == 2);
+
+    Result<state, void> niche = Ok(state::busy);
+    CHECK(niche.unwrap_ref() == state::busy);
+
+    Result<void, long> err = Err(1L);
+    CHECK(err.unwrap_err_ref() == 1L);
+
+    return true;
+}
+
+CONSTEXPR_CHECK(constant_evaluation());
+
 bool exercise()
 {
     CHECK(half(8).and_then(half).unwrap() == 2);
@@ -55,6 +71,7 @@ bool exercise()
 // function unless it is given C linkage.
 extern "C" int main()
 {
+    constant_evaluation();
     exercise();
     return test::report();
 }

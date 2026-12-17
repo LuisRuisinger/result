@@ -42,6 +42,10 @@ static_assert(sizeof(Result<void, void>) == sizeof(bool));
 static_assert(sizeof(Result<int &, int &>) == sizeof(int *));
 static_assert(sizeof(Result<char &, char &>) > sizeof(char *));
 
+// Enum sentinels must not depend on the compiler: Results crossing between objects built by GCC,
+// Clang and MSVC have to agree on the empty representation.
+static_assert(cpp::result::detail::storage::automatic_sentinel<scoped>::value == 10);
+
 static_assert(std::is_trivially_copyable_v<Result<int, int>>);
 static_assert(!std::is_trivially_destructible_v<Result<int, std::string>>);
 
@@ -71,6 +75,27 @@ using reference = Result<int &, long>;
 // Borrowing returns into the Result; consuming moves out by value.
 static_assert(std::is_same_v<decltype(lvalue<value>().unwrap_ref()), std::string &>);
 static_assert(std::is_same_v<decltype(rvalue<value>().unwrap()), std::string>);
+static_assert(std::is_same_v<decltype(rvalue<Result<std::string, void>>().unwrap()), std::string>);
+static_assert(
+    std::is_same_v<decltype(rvalue<Result<void, std::string>>().unwrap_err()), std::string>);
+
+// Borrowing is for lvalues only: a reference into a temporary would dangle once bound.
+template <typename R, typename = void>
+struct can_borrow : std::false_type {};
+
+template <typename R>
+struct can_borrow<R, std::void_t<decltype(std::declval<R>().unwrap_ref())>> : std::true_type {};
+
+template <typename R, typename = void>
+struct can_borrow_err : std::false_type {};
+
+template <typename R>
+struct can_borrow_err<R, std::void_t<decltype(std::declval<R>().unwrap_err_ref())>>
+    : std::true_type {};
+
+static_assert(can_borrow<value &>::value && can_borrow<const value &>::value);
+static_assert(!can_borrow<value>::value && !can_borrow<const value>::value);
+static_assert(can_borrow_err<value &>::value && !can_borrow_err<value>::value);
 
 // Reference payloads yield the referent; the Result's constness is shallow.
 static_assert(std::is_same_v<decltype(std::as_const(lvalue<reference>()).unwrap_ref()), int &>);

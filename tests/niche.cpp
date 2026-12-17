@@ -61,9 +61,35 @@ bool edge_values_round_trip()
     return true;
 }
 
-// KNOWN ISSUE: for 1-byte scoped enums the sentinel is the first unnamed value counted up from the
-// underlying minimum, which is still a legal value: color{3}, or flags{} ("no flags"). Storing it
-// throws. When the sentinel choice is fixed, move these into edge_values_round_trip.
+// Float, enum and null-pointer niches are constant-evaluable from C++20; bool and pointer niches
+// are runtime-only by design.
+TEST_CONSTEXPR bool constexpr_niches()
+{
+    Result<float, void> f = Ok(1.5F);
+    CHECK(f.unwrap_ref() == 1.5F);
+    f = Err();
+    CHECK(f.is_err());
+
+    Result<void, double> d = Err(std::numeric_limits<double>::quiet_NaN());
+    CHECK(d.is_err());
+
+    Result<color, void> c = Ok(color::blue);
+    c = Err();
+    c = Ok(color::red);
+    CHECK(c.unwrap_ref() == color::red);
+
+    int                       target = 0;
+    Result<const int &, void> r = Ok(target);
+    CHECK(&r.unwrap_ref() == &target);
+
+    return true;
+}
+
+CONSTEXPR_CHECK(constexpr_niches());
+
+// The sentinel is a hashed unnamed value of the underlying type. Every value other than that one
+// round-trips, including the unnamed values a linear search used to pick (color{3}, flags{}). The
+// sentinel value itself cannot be stored; that is inherent to the niche and reported at runtime.
 template <typename T>
 bool rejected(T value)
 {
@@ -76,10 +102,15 @@ bool rejected(T value)
     return false;
 }
 
-bool known_issue_sentinel_collision()
+bool sentinel_choice()
 {
-    CHECK(rejected(static_cast<color>(3)));
-    CHECK(rejected(flags{}));
+    CHECK(round_trip({static_cast<color>(3)}));
+    CHECK(round_trip({flags{}, static_cast<flags>(3)}));
+
+    namespace storage = cpp::result::detail::storage;
+    CHECK(rejected(static_cast<color>(storage::automatic_sentinel<color>::value)));
+    CHECK(rejected(static_cast<flags>(storage::automatic_sentinel<flags>::value)));
+
     return true;
 }
 
@@ -88,7 +119,8 @@ bool known_issue_sentinel_collision()
 int main()
 {
     edge_values_round_trip();
-    known_issue_sentinel_collision();
+    constexpr_niches();
+    sentinel_choice();
 
     return test::report();
 }

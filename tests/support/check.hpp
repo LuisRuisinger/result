@@ -21,14 +21,12 @@
 #    include <cstdio>
 #endif
 
-#if CPP_RESULT_AT_LEAST_CPP20 && CPP_RESULT_HOSTED
-#    define TEST_CONSTEXPR             constexpr
-#    define CONSTEXPR_CHECK(...)       static_assert(__VA_ARGS__)
-#    define TEST_HAS_CONSTEXPR_RESULTS 1
+#if CPP_RESULT_HAS_CONSTEXPR
+#    define TEST_CONSTEXPR       constexpr
+#    define CONSTEXPR_CHECK(...) static_assert(__VA_ARGS__)
 #else
 #    define TEST_CONSTEXPR
-#    define CONSTEXPR_CHECK(...)       static_assert(true)
-#    define TEST_HAS_CONSTEXPR_RESULTS 0
+#    define CONSTEXPR_CHECK(...) static_assert(true)
 #endif
 
 namespace test {

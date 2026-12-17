@@ -16,9 +16,6 @@ if (MSVC)
 else ()
     target_compile_options(cpp_result_test_options INTERFACE
             -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Wold-style-cast
-            # GCC's optimizer cannot see that a union member is only read behind its discriminator
-            # (the same false positive std::optional triggers); sanitizer runs cover real cases.
-            $<$<CXX_COMPILER_ID:GNU>:-Wno-maybe-uninitialized>
             $<$<BOOL:${CPP_RESULT_WARNINGS_AS_ERRORS}>:-Werror>)
 endif ()
 
@@ -33,8 +30,9 @@ if (CPP_RESULT_ENABLE_CLANG_TIDY)
 endif ()
 
 set(_cpp_result_tests static behavior ownership niche failure)
+# GNU-only: freestanding builds, and CPP_RESULT_TRY (statement expressions).
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    list(APPEND _cpp_result_tests freestanding)
+    list(APPEND _cpp_result_tests freestanding try)
 endif ()
 
 foreach (_name IN LISTS _cpp_result_tests)

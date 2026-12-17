@@ -10,6 +10,7 @@ namespace test {
 struct counters {
     int constructions = 0;
     int copies = 0;
+    int moves = 0;
     int destructions = 0;
 
     [[nodiscard]] int alive() const noexcept
@@ -49,6 +50,7 @@ struct tracked {
         : value(other.value)
     {
         ++tracking().constructions;
+        ++tracking().moves;
     }
 
     tracked &operator=(const tracked &other) noexcept

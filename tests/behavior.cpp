@@ -10,6 +10,16 @@
 
 #include "support/check.hpp"
 
+// std::string itself is constexpr only with a C++20 library that implements it.
+#if CPP_RESULT_HAS_CONSTEXPR && defined(__cpp_lib_constexpr_string) && \
+    __cpp_lib_constexpr_string >= 201907L
+#    define TEST_CONSTEXPR_STRING       constexpr
+#    define CONSTEXPR_STRING_CHECK(...) static_assert(__VA_ARGS__)
+#else
+#    define TEST_CONSTEXPR_STRING
+#    define CONSTEXPR_STRING_CHECK(...) static_assert(true)
+#endif
+
 namespace {
 
 using cpp::result::Err;
@@ -59,9 +69,9 @@ TEST_CONSTEXPR bool combinators()
     };
 
     // Only the active branch's callback runs.
-    CHECK(value_result(Ok(2)).map([](int v) { return v * 2; }).unwrap_ref() == 4);
-    CHECK(value_result(Err(3L)).map(counted_half).unwrap_err_ref() == 3L);
-    CHECK(value_result(Err(3L)).map_err([](long e) { return -e; }).unwrap_err_ref() == -3L);
+    CHECK(value_result(Ok(2)).map([](int v) { return v * 2; }).unwrap() == 4);
+    CHECK(value_result(Err(3L)).map(counted_half).unwrap_err() == 3L);
+    CHECK(value_result(Err(3L)).map_err([](long e) { return -e; }).unwrap_err() == -3L);
     CHECK(calls == 0);
 
     // 12 -> 6 -> 3, then 3 is odd: the third step never runs.
@@ -69,7 +79,7 @@ TEST_CONSTEXPR bool combinators()
     CHECK(calls == 2 && failed.unwrap_err_ref() == 3L);
 
     auto recover = [](long e) { return value_result(Ok(static_cast<int>(e))); };
-    CHECK(value_result(Err(4L)).or_else(recover).unwrap_ref() == 4);
+    CHECK(value_result(Err(4L)).or_else(recover).unwrap() == 4);
     CHECK(value_result(Ok(2)).map_or([](int v) { return v; }, -1) == 2);
     CHECK(
         value_result(Err(1L)).map_or_else(
@@ -85,12 +95,26 @@ TEST_CONSTEXPR bool combinators()
 
 CONSTEXPR_CHECK(combinators());
 
-bool non_trivial_payloads()
+// Non-trivial payloads: user-provided destructors and copies, constexpr from C++20.
+TEST_CONSTEXPR_STRING bool non_trivial_payloads()
 {
     Result<std::string, int> ok = Ok(std::string("value"));
     Result<std::string, int> copy = ok;
     CHECK(copy.unwrap_ref() == "value" && std::move(ok).unwrap() == "value");
 
+    copy = Err(1);
+    CHECK(copy.is_err());
+
+    Result<std::string, void> one_sided = Ok(std::string("x"));
+    CHECK(std::move(one_sided).map([](std::string &&s) { return s.size(); }).unwrap() == 1U);
+
+    return true;
+}
+
+CONSTEXPR_STRING_CHECK(non_trivial_payloads());
+
+bool move_only_payloads()
+{
     Result<std::unique_ptr<int>, int> owned = Ok(std::make_unique<int>(7));
     CHECK(*std::move(owned).unwrap() == 7);
 
@@ -104,6 +128,7 @@ int main()
     accessors();
     combinators();
     non_trivial_payloads();
+    move_only_payloads();
 
     return test::report();
 }
