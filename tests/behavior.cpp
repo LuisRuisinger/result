@@ -80,11 +80,11 @@ TEST_CONSTEXPR bool combinators()
 
     auto recover = [](long e) { return value_result(Ok(static_cast<int>(e))); };
     CHECK(value_result(Err(4L)).or_else(recover).unwrap() == 4);
-    CHECK(value_result(Ok(2)).map_or([](int v) { return v; }, -1) == 2);
+    CHECK(value_result(Ok(2)).map_or(-1, [](int v) { return v; }) == 2);
     CHECK(
         value_result(Err(1L)).map_or_else(
-            [](int v) { return long{v}; },
-            [](long e) { return -e; }) == -1L);
+            [](long e) { return -e; },
+            [](int v) { return long{v}; }) == -1L);
 
     // A void callback yields a void branch.
     auto observed = value_result(Ok(1)).map([](int) {});
@@ -117,6 +117,20 @@ bool move_only_payloads()
 {
     Result<std::unique_ptr<int>, int> owned = Ok(std::make_unique<int>(7));
     CHECK(*std::move(owned).unwrap() == 7);
+
+    // Move assignment of a move-only payload, within a branch and across.
+    Result<std::unique_ptr<int>, int> target = Ok(std::make_unique<int>(1));
+    Result<std::unique_ptr<int>, int> source = Ok(std::make_unique<int>(2));
+    target = std::move(source);
+    CHECK(*target.unwrap_ref() == 2);
+    target = Result<std::unique_ptr<int>, int>(Err(3));
+    CHECK(target.unwrap_err_ref() == 3);
+    target = Result<std::unique_ptr<int>, int>(Ok(std::make_unique<int>(4)));
+    CHECK(*target.unwrap_ref() == 4);
+
+    // Explicit constructors need direct-initialization.
+    Result<std::unique_ptr<int>, int> adopted(Ok(new int(5)));
+    CHECK(*adopted.unwrap_ref() == 5);
 
     return true;
 }

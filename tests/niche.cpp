@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// Niche storage keeps the branch in a spare representation of the payload. Edge values must
-// round-trip and keep the right branch.
+// One-sided Results keep the branch in a spare representation of the payload where the type has
+// one (bool, references, pointers to types aligned to 2 or more), and in a separate flag otherwise.
+// Every value must round-trip and keep the right branch either way.
 
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
-#include <stdexcept>
 
 #include "support/check.hpp"
 
@@ -17,8 +17,8 @@ using cpp::result::Err;
 using cpp::result::Ok;
 using cpp::result::Result;
 
-// In an anonymous namespace on purpose: regression for Clang, whose spelling of these enumerators
-// ("(anonymous namespace)::color::red") was once mistaken for unnamed values.
+// In an anonymous namespace on purpose: enums once had a niche found by reflection, which Clang's
+// spelling ("(anonymous namespace)::color::red") confused. They use a flag now; the values stay.
 enum class color : std::uint8_t {
     red,
     green,
@@ -28,6 +28,17 @@ enum class flags : std::uint8_t {
     read = 1,
     write = 2,
     exec = 4
+};
+
+#pragma pack(push, 1)
+struct packed {
+    char         tag;
+    std::int32_t value;
+};
+#pragma pack(pop)
+
+struct alignas(8) holder {
+    packed inner;  // starts 8-aligned, so inner.value sits at an odd address
 };
 
 template <typename T>
@@ -56,14 +67,31 @@ bool edge_values_round_trip()
     CHECK(round_trip<double>({0.0, -0.0, d::infinity(), d::quiet_NaN(), d::signaling_NaN()}));
     CHECK(round_trip<int *>({null, &array[0], array + 2}));
     CHECK(round_trip({color::red, color::green, color::blue, static_cast<color>(200)}));
-    CHECK(round_trip({flags::read, static_cast<flags>(7)}));
+    CHECK(round_trip({flags{}, flags::read, static_cast<flags>(3), static_cast<flags>(255)}));
 
     return true;
 }
 
-// Float, enum and null-pointer niches are constant-evaluable from C++20; bool and pointer niches
-// are runtime-only by design.
-TEST_CONSTEXPR bool constexpr_niches()
+// Only the single value 1 is reserved, not every pointer with the low bit set: a real pointer to a
+// member of a packed struct is odd and must still round-trip. Pointers to types aligned to 1 have
+// no free bit and use a flag, so any address works for them.
+bool pointers_round_trip()
+{
+    holder h{};
+    auto  *odd = &h.inner.value;
+    CHECK((reinterpret_cast<std::uintptr_t>(odd) & 1U) == 1U);
+    CHECK(round_trip<std::int32_t *>({odd}));
+
+    char text[4] = "abc";
+    CHECK(round_trip<char *>({text, text + 1, text + 3, nullptr}));
+    CHECK(round_trip<const void *>({text + 1, nullptr}));
+
+    return true;
+}
+
+// Constant evaluation works for flag-backed and null-pointer niche storage alike; the bool and
+// misaligned-pointer niches are runtime-only by design.
+TEST_CONSTEXPR bool constant_evaluation()
 {
     Result<float, void> f = Ok(1.5F);
     CHECK(f.unwrap_ref() == 1.5F);
@@ -85,42 +113,15 @@ TEST_CONSTEXPR bool constexpr_niches()
     return true;
 }
 
-CONSTEXPR_CHECK(constexpr_niches());
-
-// The sentinel is a hashed unnamed value of the underlying type. Every value other than that one
-// round-trips, including the unnamed values a linear search used to pick (color{3}, flags{}). The
-// sentinel value itself cannot be stored; that is inherent to the niche and reported at runtime.
-template <typename T>
-bool rejected(T value)
-{
-    try {
-        Result<T, void> r = Ok(value);
-        static_cast<void>(r);
-    } catch (const std::logic_error &) {
-        return true;
-    }
-    return false;
-}
-
-bool sentinel_choice()
-{
-    CHECK(round_trip({static_cast<color>(3)}));
-    CHECK(round_trip({flags{}, static_cast<flags>(3)}));
-
-    namespace storage = cpp::result::detail::storage;
-    CHECK(rejected(static_cast<color>(storage::automatic_sentinel<color>::value)));
-    CHECK(rejected(static_cast<flags>(storage::automatic_sentinel<flags>::value)));
-
-    return true;
-}
+CONSTEXPR_CHECK(constant_evaluation());
 
 }  // namespace
 
 int main()
 {
     edge_values_round_trip();
-    constexpr_niches();
-    sentinel_choice();
+    pointers_round_trip();
+    constant_evaluation();
 
     return test::report();
 }

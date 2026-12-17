@@ -3,7 +3,10 @@
 // Failure paths. CPP_RESULT_ERROR is routed into an exception (the documented customisation point)
 // so every wrong-branch access is observable in process.
 
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <stdexcept>
 #include <string>
 
@@ -100,6 +103,34 @@ bool unwrap_or_throw()
     return true;
 }
 
+// Converts to a pointer forged to the niche sentinel (the address 1), through a conversion that may
+// throw: building the Result is then not noexcept, so only the library's own guarantee stops the
+// report from unwinding.
+struct forged_address {
+    operator std::int32_t *() const  // NOLINT(google-explicit-constructor)
+    {
+        return reinterpret_cast<std::int32_t *>(std::uintptr_t{1});
+    }
+};
+
+// Storing the sentinel is a broken precondition. It is reported through CPP_RESULT_ERROR and never
+// throws: this file's throwing handler ends in std::terminate() instead of unwinding. Runs last: it
+// ends the process.
+[[noreturn]] void forged_pointer_terminates()
+{
+    std::set_terminate([] { std::_Exit(test::report()); });
+
+    try {
+        Result<std::int32_t *, void> forged = Ok(forged_address{});
+        static_cast<void>(forged);
+    } catch (...) {
+        CHECK(false);  // the report unwound into the caller instead of terminating
+    }
+
+    CHECK(false);  // reached only if the forged pointer was stored
+    std::_Exit(test::report());
+}
+
 }  // namespace
 
 int main()
@@ -107,6 +138,5 @@ int main()
     wrong_branch_access_fails();
     reports_message_and_call_site();
     unwrap_or_throw();
-
-    return test::report();
+    forged_pointer_terminates();
 }

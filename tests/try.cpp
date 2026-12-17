@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
-// CPP_RESULT_TRY: early return of the error, the unwrapped value (or a try_reference) otherwise.
-// GCC and Clang only (GNU statement expressions). Bodies marked TEST_CONSTEXPR also run at compile
-// time on C++20.
+// CPP_RESULT_TRY: early return of the error; otherwise the value initializes or is assigned to the
+// first argument. Standard C++, so this runs with every compiler. Bodies marked TEST_CONSTEXPR
+// also run at compile time on C++20, Err paths included.
 
 #include <string>
 #include <type_traits>
@@ -10,10 +10,6 @@
 
 #include "support/check.hpp"
 #include "support/tracked.hpp"
-
-#ifndef CPP_RESULT_TRY
-#    error "CPP_RESULT_TRY must be available with GCC and Clang"
-#endif
 
 namespace {
 
@@ -34,8 +30,9 @@ TEST_CONSTEXPR Result<int, long> half(int v)
 
 TEST_CONSTEXPR Result<int, long> quarter(int v)
 {
-    const int h = CPP_RESULT_TRY(half(v));
-    return Ok(CPP_RESULT_TRY(half(h)));
+    CPP_RESULT_TRY(const int h, half(v));
+    CPP_RESULT_TRY(const int q, half(h));
+    return Ok(q);
 }
 
 TEST_CONSTEXPR Result<void, long> check_even(int v)
@@ -47,14 +44,16 @@ TEST_CONSTEXPR Result<void, long> check_even(int v)
 
 TEST_CONSTEXPR Result<int, long> checked_double(int v)
 {
-    CPP_RESULT_TRY(check_even(v));
+    CPP_RESULT_TRY(check_even(v));  // a Result<void, E>: propagates only
+    CPP_RESULT_TRY(half(v));        // a value Result: the value is discarded
     return Ok(v * 2);
 }
 
-// The error converts into the enclosing function's error type.
+// The error converts implicitly into the enclosing function's error type.
 TEST_CONSTEXPR Result<long, long long> widened(int v)
 {
-    return Ok(static_cast<long>(CPP_RESULT_TRY(half(v))));
+    CPP_RESULT_TRY(const int h, half(v));
+    return Ok(static_cast<long>(h));
 }
 
 TEST_CONSTEXPR Result<int, void> maybe(bool ok)
@@ -66,13 +65,50 @@ TEST_CONSTEXPR Result<int, void> maybe(bool ok)
 
 TEST_CONSTEXPR Result<int, void> void_error(bool ok)
 {
-    return Ok(CPP_RESULT_TRY(maybe(ok)) + 1);
+    CPP_RESULT_TRY(const int v, maybe(ok));
+    return Ok(v + 1);
 }
 
-// Nested uses get distinct hidden names (no -Wshadow).
-TEST_CONSTEXPR Result<int, long> nested(int v)
+// Each use gets its own hidden name, so several may share a line (no redefinition, no -Wshadow).
+TEST_CONSTEXPR Result<int, long> same_line(int v)
 {
-    return Ok(CPP_RESULT_TRY(half(CPP_RESULT_TRY(half(v)))));
+    // clang-format off
+    CPP_RESULT_TRY(const int a, half(v)); CPP_RESULT_TRY(const int b, half(a));
+    // clang-format on
+    return Ok(a + b);
+}
+
+// Assigning to an existing variable or member instead of declaring one.
+struct settings {
+    int port = 0;
+};
+
+TEST_CONSTEXPR Result<int, long> assigned(int v)
+{
+    int      value = -1;
+    settings s;
+    CPP_RESULT_TRY(value, half(v));
+    CPP_RESULT_TRY(s.port, half(value));
+    return Ok(value + s.port);
+}
+
+// A declaration with a comma goes in parentheses.
+struct pair {
+    int first;
+    int second;
+};
+
+TEST_CONSTEXPR Result<pair, long> split(int v)
+{
+    if (v < 0)
+        return Err(static_cast<long>(v));
+    return Ok(pair{v / 10, v % 10});
+}
+
+TEST_CONSTEXPR Result<int, long> digit_sum(int v)
+{
+    CPP_RESULT_TRY((auto [tens, ones]), split(v));
+    return Ok(tens + ones);
 }
 
 TEST_CONSTEXPR bool values()
@@ -95,26 +131,25 @@ TEST_CONSTEXPR bool values()
     CHECK(some.unwrap_ref() == 2);
     CHECK(none.is_err());
 
-    auto deep = nested(8);
-    auto shallow = nested(6);
-    CHECK(deep.unwrap_ref() == 2);
-    CHECK(shallow.unwrap_err_ref() == 3L);
+    auto line_ok = same_line(8);
+    auto line_err = same_line(6);
+    CHECK(line_ok.unwrap_ref() == 6);
+    CHECK(line_err.unwrap_err_ref() == 3L);
+
+    auto set = assigned(8);
+    auto unset = assigned(5);
+    CHECK(set.unwrap_ref() == 6);
+    CHECK(unset.unwrap_err_ref() == 5L);
+
+    auto digits = digit_sum(47);
+    auto negative = digit_sum(-1);
+    CHECK(digits.unwrap_ref() == 11);
+    CHECK(negative.unwrap_err_ref() == -1L);
 
     return true;
 }
 
-// In a constant expression only the Ok path works: GCC and Clang cannot evaluate a return from
-// inside a statement expression, so an Err there makes the evaluation non-constant.
-TEST_CONSTEXPR bool values_at_compile_time()
-{
-    CHECK(quarter(8).unwrap() == 2);
-    CHECK(checked_double(4).unwrap() == 8);
-    CHECK(void_error(true).unwrap() == 2);
-    CHECK(nested(8).unwrap() == 2);
-    return true;
-}
-
-CONSTEXPR_CHECK(values_at_compile_time());
+CONSTEXPR_CHECK(values());
 
 // -------------------------------------------------------------------------------------------------
 // References
@@ -141,34 +176,25 @@ Result<const point &, long> find_point()
     return Ok(origin);
 }
 
-void bump(int &v)
-{
-    v += 100;
-}
-
-// T &x = CPP_RESULT_TRY(...) binds to the referent itself.
+// A reference declaration binds to the referent itself.
 Result<int *, long> address_of_found(bool ok)
 {
-    int &found = CPP_RESULT_TRY(find(ok));
+    CPP_RESULT_TRY(int &found, find(ok));
     found += 10;
     return Ok(&found);
 }
 
-// auto deduces the holder; get(), operator*, operator-> and conversion reach the referent.
-Result<void, long> through_the_holder()
+// auto & deduces the referent's type, const included.
+Result<void, long> deduced_references()
 {
-    auto held = CPP_RESULT_TRY(find(true));
-    static_assert(std::is_same_v<decltype(held), cpp::result::try_reference<int>>);
-    held.get() += 1;
-    *held += 1;
-    bump(held);  // converts to int&
+    CPP_RESULT_TRY(auto &held, find(true));
+    static_assert(std::is_same_v<decltype(held), int &>);
+    held += 1;
 
-    auto constant = CPP_RESULT_TRY(find_point());
-    static_assert(std::is_same_v<decltype(constant), cpp::result::try_reference<const point>>);
-    static_assert(std::is_same_v<decltype(constant->x), int>);
-    const point &same = constant;
-    if (&same != &origin || &constant.get() != &origin)
-        return cpp::result::Err(-1L);
+    CPP_RESULT_TRY(auto &constant, find_point());
+    static_assert(std::is_same_v<decltype(constant), const point &>);
+    if (&constant != &origin)
+        return Err(-1L);
     return Ok();
 }
 
@@ -194,9 +220,9 @@ bool references()
     CHECK(missing.unwrap_err_ref() == 3L);
 
     target = 0;
-    auto held = through_the_holder();
+    auto held = deduced_references();
     CHECK(held.is_ok());
-    CHECK(target == 102);  // every write reached the referent
+    CHECK(target == 1);
 
     auto forwarded = forwards_reference_error();
     CHECK(&forwarded.unwrap_err_ref() == &error_target);
@@ -218,12 +244,13 @@ Result<int, long> counted(int v)
 
 Result<int, long> evaluate_once()
 {
-    return Ok(CPP_RESULT_TRY(counted(5)));
+    CPP_RESULT_TRY(const int v, counted(5));
+    return Ok(v);
 }
 
 Result<std::size_t, int> length_of(const Result<std::string, int> &named)
 {
-    const std::string copy = CPP_RESULT_TRY(named);
+    CPP_RESULT_TRY(const std::string copy, named);
     return Ok(copy.size());
 }
 
@@ -245,7 +272,10 @@ bool evaluation_and_lvalues()
 
     // A lambda using the macro needs an explicit return type: the hidden return of the error and
     // the lambda's own return would deduce different types.
-    auto in_lambda = [](int v) -> Result<int, long> { return Ok(CPP_RESULT_TRY(half(v)) + 1); };
+    auto in_lambda = [](int v) -> Result<int, long> {
+        CPP_RESULT_TRY(const int h, half(v));
+        return Ok(h + 1);
+    };
     auto lambda_ok = in_lambda(4);
     auto lambda_err = in_lambda(5);
     CHECK(lambda_ok.unwrap_ref() == 3);
@@ -271,8 +301,14 @@ both make(bool ok)
 
 both forward_through(bool ok)
 {
-    tracked value = CPP_RESULT_TRY(make(ok));
+    CPP_RESULT_TRY(tracked value, make(ok));
     return Ok(std::move(value));
+}
+
+// A const payload is stored unqualified, so it still moves out of a temporary.
+Result<const tracked, int> make_const()
+{
+    return Ok(tracked(3));
 }
 
 bool moves()
@@ -281,7 +317,7 @@ bool moves()
     test::reset_tracking();
     {
         tracked value = []() -> both {
-            tracked t = CPP_RESULT_TRY(make(true));
+            CPP_RESULT_TRY(tracked t, make(true));
             return Ok(std::move(t));
         }()
                                     .unwrap();
@@ -303,11 +339,21 @@ bool moves()
     test::reset_tracking();
     {
         auto unwrapped = []() -> Result<int, tracked> {
-            tracked t = CPP_RESULT_TRY(make(true));
+            CPP_RESULT_TRY(tracked t, make(true));
             return Ok(t.value);
         }();
         CHECK(unwrapped.unwrap_ref() == 1);
         CHECK(tracking().moves == 3);
+    }
+    CHECK(tracking().copies == 0 && tracking().alive() == 0);
+
+    test::reset_tracking();
+    {
+        auto unwrapped = []() -> Result<int, int> {
+            CPP_RESULT_TRY(tracked t, make_const());
+            return Ok(t.value);
+        }();
+        CHECK(unwrapped.unwrap_ref() == 3);
     }
     CHECK(tracking().copies == 0 && tracking().alive() == 0);
 
@@ -319,7 +365,6 @@ bool moves()
 int main()
 {
     values();
-    values_at_compile_time();
     references();
     evaluation_and_lvalues();
     moves();

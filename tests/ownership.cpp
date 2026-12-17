@@ -76,7 +76,7 @@ bool no_extra_moves()
           }) == 5);
     CHECK(moves_for([] {
               tracked t =
-                  both(Ok(tracked(1))).map_or([](tracked &&x) { return std::move(x); }, tracked(2));
+                  both(Ok(tracked(1))).map_or(tracked(2), [](tracked &&x) { return std::move(x); });
           }) == 3);
 
     // The untouched branch moves straight into the new Result.
@@ -154,6 +154,104 @@ bool no_dangling_from_value_payloads()
     return true;
 }
 
+// Assigning within a branch uses the payload's own assignment: no destroy and rebuild, and a move
+// never falls back to a copy. One-sided Results included.
+bool assignment_within_a_branch()
+{
+    both a = Ok(tracked(1));
+    both b = Ok(tracked(2));
+    test::reset_tracking();
+    a = std::move(b);
+    CHECK(a.unwrap_ref().value == 2);
+    CHECK(tracking().copies == 0 && tracking().constructions == 0);
+
+    Result<tracked, void> c = Ok(tracked(3));
+    Result<tracked, void> d = Ok(tracked(4));
+    test::reset_tracking();
+    c = d;  // tracked's copy assignment, counted as one copy without a construction
+    CHECK(c.unwrap_ref().value == 4);
+    CHECK(tracking().copies == 1 && tracking().constructions == 0 && tracking().destructions == 0);
+    c = std::move(d);
+    CHECK(tracking().copies == 1 && tracking().constructions == 0);
+
+    return true;
+}
+
+// A payload without operator= is rebuilt in place within its branch.
+struct frozen {
+    int value;
+    explicit frozen(int v) noexcept
+        : value(v)
+    {
+    }
+    frozen(const frozen &) = default;
+    frozen &operator=(const frozen &) = delete;
+};
+
+bool rebuilt_in_place()
+{
+    Result<frozen, int>  a = Ok(frozen(1));
+    Result<frozen, int>  b = Ok(frozen(2));
+    Result<frozen, void> c = Ok(frozen(3));
+    Result<frozen, void> d = Ok(frozen(4));
+    a = b;
+    c = d;
+    CHECK(a.unwrap_ref().value == 2 && c.unwrap_ref().value == 4);
+
+    return true;
+}
+
+// A copy assignment that throws within the Ok branch leaves the Result Ok. It used to destroy the
+// payload first and report Err afterwards.
+struct fragile {
+    int value;
+    explicit fragile(int v) noexcept
+        : value(v)
+    {
+    }
+    fragile(const fragile &) = default;
+    fragile &operator=(const fragile &other)
+    {
+        if (other.value < 0)
+            throw other.value;
+        value = other.value;
+        return *this;
+    }
+};
+
+bool throwing_assignment_keeps_the_branch()
+{
+    Result<fragile, void> a = Ok(fragile(1));
+    Result<fragile, void> bad = Ok(fragile(-1));
+    bool                  caught = false;
+    try {
+        a = bad;
+    } catch (int) {
+        caught = true;
+    }
+    CHECK(caught && a.is_ok() && a.unwrap_ref().value == 1);
+
+    return true;
+}
+
+// A const payload is stored unqualified: the Result stays assignable, and consuming it moves.
+bool const_payloads()
+{
+    Result<const tracked, int> a = Ok(tracked(1));
+    Result<const tracked, int> b = Ok(tracked(2));
+    test::reset_tracking();
+    a = std::move(b);
+    CHECK(a.unwrap_ref().value == 2 && tracking().copies == 0);
+
+    tracked out = std::move(a).unwrap();
+    CHECK(out.value == 2 && tracking().copies == 0);
+
+    a = Err(5);
+    CHECK(a.is_err());
+
+    return true;
+}
+
 }  // namespace
 
 int main()
@@ -163,6 +261,10 @@ int main()
     non_movable_map_results();
     references_keep_their_referent();
     no_dangling_from_value_payloads();
+    assignment_within_a_branch();
+    rebuilt_in_place();
+    throwing_assignment_keeps_the_branch();
+    const_payloads();
 
     return test::report();
 }

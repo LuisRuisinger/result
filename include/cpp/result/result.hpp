@@ -10,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <limits>
 #include <new>
 #include <type_traits>
 
@@ -48,6 +47,16 @@
 #endif
 
 /**
+ * @brief 1 when the language has exceptions, hosted or not. Rollback code keys on this: a
+ *        freestanding build can still throw, and a missing rollback then destroys a payload twice.
+ */
+#if defined(__cpp_exceptions) || defined(__EXCEPTIONS) || defined(_CPPUNWIND)
+#    define CPP_RESULT_EXCEPTIONS_ENABLED 1
+#else
+#    define CPP_RESULT_EXCEPTIONS_ENABLED 0
+#endif
+
+/**
  * @brief The language standard in effect, as __cplusplus would report.
  *
  * MSVC keeps __cplusplus at 199711L unless /Zc:__cplusplus is given, so _MSVC_LANG is used there.
@@ -64,6 +73,13 @@
 #define CPP_RESULT_AT_LEAST_CPP17 (CPP_RESULT_CPLUSPLUS >= 201703L)
 #define CPP_RESULT_AT_LEAST_CPP20 (CPP_RESULT_CPLUSPLUS >= 202002L)
 #define CPP_RESULT_AT_LEAST_CPP23 (CPP_RESULT_CPLUSPLUS >= 202302L)
+
+#if CPP_RESULT_HOSTED
+#    include <string>
+#    if CPP_RESULT_AT_LEAST_CPP20
+#        include <ranges>
+#    endif
+#endif
 
 #if !CPP_RESULT_AT_LEAST_CPP17
 #    error "Result<T, E> requires C++17 or later."
@@ -153,18 +169,6 @@
 // =================================================================================================
 // Additional macros
 // =================================================================================================
-
-/**
- * @brief How many candidate values the enum niche search probes. Default 32.
- *
- * Each candidate costs one template instantiation in every translation unit that stores a scoped
- * enum in a one-sided Result, so lower values compile faster. An enum whose candidates are all
- * named enumerators is rejected at compile time.
- */
-#ifndef ENUM_SENTINEL_PROBE_CANDIDATE_COUNT
-#    define ENUM_SENTINEL_PROBE_CANDIDATE_COUNT \
-        32  // reduces TU compilation time for each TU that includes this header
-#endif
 
 /**
  * @brief Reports an unrecoverable error, such as unwrapping the wrong branch. Does not return.
@@ -331,7 +335,7 @@ CPP_RESULT_NAMESPACE_BEGIN
  * @brief Standard library facilities this header uses beyond the freestanding headers.
  *
  * Hosted, compat simply is namespace std. Freestanding, it provides minimal equivalents of move,
- * forward, declval, addressof, destroy_at, swap, invoke, nullopt, in_place and string_view.
+ * forward, declval, addressof, destroy_at, swap, invoke, nullopt and in_place.
  * Facilities from the freestanding headers (type traits, std::launder, std::terminate, ...) are
  * used through std:: directly.
  */
@@ -557,240 +561,6 @@ constexpr decltype(auto) invoke(Fn &&fn, Args &&...args)
     }
 }
 
-/**
- * @brief The part of std::string_view the enum reflection uses.
- */
-class string_view {
-    const char *m_data = nullptr;  // first character
-    std::size_t m_size = 0;        // number of characters
-
-    /**
-     * @brief Whether needle occurs at index.
-     *
-     * @param i Position to compare at; needle must fit from there.
-     * @param needle Substring to compare.
-     * @return true on a match.
-     */
-    [[nodiscard]] constexpr bool matches_at(std::size_t i, string_view needle) const noexcept
-    {
-        for (std::size_t j = 0; j < needle.m_size; ++j) {
-            if (m_data[i + j] != needle.m_data[j])
-                return false;
-        }
-
-        return true;
-    }
-
-public:
-    static constexpr std::size_t npos = static_cast<std::size_t>(-1);  // not found
-
-    /**
-     * @brief Empty view.
-     */
-    constexpr string_view() noexcept = default;
-
-    /**
-     * @brief View of size characters starting at text.
-     *
-     * @param text First character.
-     * @param size Number of characters.
-     */
-    constexpr string_view(const char *text, std::size_t size) noexcept
-        : m_data(text),
-          m_size(size)
-    {
-    }
-
-    /**
-     * @brief View of a string literal, without its terminating null.
-     *
-     * @tparam N Array size, including the null.
-     * @param text The literal.
-     */
-    template <std::size_t N>
-    constexpr string_view(const char (&text)[N]) noexcept
-        : m_data(text),
-          m_size(N - 1U)
-    {
-    }
-
-    /**
-     * @brief First character.
-     *
-     * @return Pointer to it, not null-terminated.
-     */
-    [[nodiscard]] constexpr const char *data() const noexcept
-    {
-        return m_data;
-    }
-
-    /**
-     * @brief Number of characters.
-     *
-     * @return The length.
-     */
-    [[nodiscard]] constexpr std::size_t size() const noexcept
-    {
-        return m_size;
-    }
-
-    /**
-     * @brief Whether the view has no characters.
-     *
-     * @return true if size() is 0.
-     */
-    [[nodiscard]] constexpr bool empty() const noexcept
-    {
-        return m_size == 0U;
-    }
-
-    /**
-     * @brief Iterator to the first character.
-     *
-     * @return data().
-     */
-    [[nodiscard]] constexpr const char *begin() const noexcept
-    {
-        return m_data;
-    }
-
-    /**
-     * @brief Iterator past the last character.
-     *
-     * @return data() + size().
-     */
-    [[nodiscard]] constexpr const char *end() const noexcept
-    {
-        return m_data + m_size;
-    }
-
-    /**
-     * @brief Character at index.
-     *
-     * @param i Position, below size().
-     * @return The character.
-     */
-    [[nodiscard]] constexpr char operator[](std::size_t i) const noexcept
-    {
-        return m_data[i];
-    }
-
-    /**
-     * @brief Part of the view.
-     *
-     * @param pos First character, at most size().
-     * @param cnt Most characters to take.
-     * @return The part, empty if position is past the end.
-     */
-    [[nodiscard]] constexpr string_view substr(
-        std::size_t pos, std::size_t cnt = npos) const noexcept
-    {
-        if (pos > m_size)
-            return {};
-
-        const std::size_t available = m_size - pos;
-        const std::size_t len = cnt < available ? cnt : available;
-        return {m_data + pos, len};
-    }
-
-    /**
-     * @brief First occurrence of a character.
-     *
-     * @param needle Character to find.
-     * @param pos Where to start searching.
-     * @return Its index, or npos.
-     */
-    [[nodiscard]] constexpr std::size_t find(char needle, std::size_t pos = 0U) const noexcept
-    {
-        for (std::size_t i = pos; i < m_size; ++i) {
-            if (m_data[i] == needle)
-                return i;
-        }
-
-        return npos;
-    }
-
-    /**
-     * @brief First occurrence of a substring.
-     *
-     * @param needle Substring to find.
-     * @param pos Where to start searching.
-     * @return Its index, or npos.
-     */
-    [[nodiscard]] constexpr std::size_t find(
-        string_view needle, std::size_t pos = 0U) const noexcept
-    {
-        if (needle.m_size == 0U)
-            return pos <= m_size ? pos : npos;
-
-        if (needle.m_size > m_size || pos > m_size - needle.m_size)
-            return npos;
-
-        for (std::size_t i = pos; i <= m_size - needle.m_size; ++i) {
-            if (matches_at(i, needle))
-                return i;
-        }
-
-        return npos;
-    }
-
-    /**
-     * @brief Last occurrence of a character.
-     *
-     * @param needle Character to find.
-     * @return Its index, or npos.
-     */
-    [[nodiscard]] constexpr std::size_t rfind(char needle) const noexcept
-    {
-        for (std::size_t i = m_size; i > 0U; --i) {
-            if (m_data[i - 1U] == needle)
-                return i - 1U;
-        }
-
-        return npos;
-    }
-
-    /**
-     * @brief Last occurrence of a substring.
-     *
-     * @param needle Substring to find.
-     * @return Its index, or npos.
-     */
-    [[nodiscard]] constexpr std::size_t rfind(string_view needle) const noexcept
-    {
-        if (needle.m_size == 0U)
-            return m_size;
-
-        if (needle.m_size > m_size)
-            return npos;
-
-        for (std::size_t i = m_size - needle.m_size + 1U; i > 0U; --i) {
-            if (matches_at(i - 1U, needle))
-                return i - 1U;
-        }
-
-        return npos;
-    }
-
-    /**
-     * @brief First character that is one of characters.
-     *
-     * @param characters Characters to look for.
-     * @param pos Where to start searching.
-     * @return Its index, or npos.
-     */
-    [[nodiscard]] constexpr std::size_t find_first_of(
-        string_view characters, std::size_t pos = 0U) const noexcept
-    {
-        for (std::size_t i = pos; i < m_size; ++i) {
-            if (characters.find(m_data[i]) != npos)
-                return i;
-        }
-
-        return npos;
-    }
-};
-
 }  // namespace CPP_RESULT_NAMESPACE::compat
 
 #endif
@@ -904,18 +674,26 @@ inline constexpr bool native_little_endian = false;
 }
 
 /**
- * @brief Reports an attempt to store a niche type's reserved representation as a value: throws
- *        std::logic_error in a hosted build with exceptions, raises CPP_RESULT_ERROR otherwise.
+ * @brief Reports an attempt to store a niche type's reserved representation as a value, such as a
+ *        pointer forged to the address 1, through CPP_RESULT_ERROR.
+ *
+ * Not noexcept itself, so a CPP_RESULT_ERROR that throws compiles without -Wterminate; the storage
+ * calls it through reject_sentinel_value().
  */
 [[noreturn]] inline void bad_sentinel_value_access()
 {
-    constexpr auto err_str = "optional cannot store the reserved empty representation";
+    CPP_RESULT_ERROR("Result cannot store a value equal to the reserved niche representation");
+}
 
-#if CPP_RESULT_HAS_EXCEPTIONS
-    throw std::logic_error(err_str);
-#else
-    CPP_RESULT_ERROR(err_str);
-#endif
+/**
+ * @brief Rejects a value equal to the reserved representation.
+ *
+ * A broken precondition rather than a recoverable error, so it never throws: a CPP_RESULT_ERROR
+ * that throws ends in std::terminate() here, whatever the caller's own exception specification.
+ */
+[[noreturn]] inline void reject_sentinel_value() noexcept
+{
+    bad_sentinel_value_access();
 }
 
 }  // namespace detail
@@ -1295,6 +1073,39 @@ struct stored_type<T &> {
 template <typename T>
 using stored_type_t = typename stored_type<T>::type;
 
+/**
+ * @brief Payload type the storage holds for a declared payload T: a const object type loses its
+ *        const, so Result<const T, E> stays assignable and its payload can be moved out when the
+ *        Result is consumed. References and void are kept as they are.
+ */
+template <typename T>
+using storage_payload_t = std::conditional_t<std::is_reference_v<T>, T, std::remove_const_t<T>>;
+
+/**
+ * @brief What a consuming accessor returns for a declared payload T: the payload without its
+ *        top-level const, so moving it out stays a move.
+ */
+template <typename T>
+using owned_t = storage_payload_t<T>;
+
+/**
+ * @brief A payload as a borrowing accessor lends it: const again when the declared payload type is a
+ *        const object type, since the storage holds it unqualified.
+ *
+ * @tparam Declared Declared payload type, T or E of the Result.
+ * @param payload Reference into the storage, or the referent of a reference payload.
+ * @return payload, as a const reference when Declared is const.
+ */
+template <typename Declared, typename Payload>
+[[nodiscard]] constexpr decltype(auto) lend(Payload &payload) noexcept
+{
+    if constexpr (std::is_const_v<Declared> && !std::is_reference_v<Declared>) {
+        return static_cast<const Payload &>(payload);
+    } else {
+        return payload;
+    }
+}
+
 // =============================================================================================----
 // Resolve plans
 // =============================================================================================----
@@ -1332,6 +1143,8 @@ template <typename To, typename From, bool NonVoid = !std::is_void_v<To> && !std
 struct resolve_plan_impl {
     static constexpr bool legal = std::is_void_v<To> && std::is_void_v<From>;
     static constexpr bool binds_reference = false;
+    static constexpr bool converts_implicitly = legal;
+    static constexpr bool nothrow = true;
 };
 
 /**
@@ -1352,6 +1165,19 @@ struct resolve_plan_impl<To, From, true> {
     static constexpr bool legal =
         !std::is_rvalue_reference_v<To> &&
         (binds_reference || constructs_value);  // binding or construction is allowed
+
+    static constexpr bool converts_implicitly =
+        legal && (binds_reference ||
+                  std::is_convertible_v<source_expr, To>);  // no explicit constructor involved
+
+    /**
+     * @brief Whether the conversion cannot throw: binding a reference never does, and a value is
+     *        built from the payload and may be moved once more on its way into the storage.
+     */
+    static constexpr bool nothrow =
+        binds_reference ||
+        (std::is_nothrow_constructible_v<std::remove_cv_t<To>, source_expr> &&
+         std::is_nothrow_move_constructible_v<std::remove_cv_t<To>>);
 
     /**
      * @brief Converts a payload.
@@ -1376,6 +1202,36 @@ struct resolve_plan_impl<To, From, true> {
  */
 template <typename To, typename From>
 struct resolve_plan : resolve_plan_impl<To, From> {};
+
+/**
+ * @brief Whether a To payload built from an owned From (a wrapper made from an rvalue) would view
+ *        into that wrapper. C++20: To is a borrowed range and From an owning range, the rule
+ *        std::ranges uses to return std::ranges::dangling. C++17: basic_string_view from
+ *        basic_string only.
+ */
+template <typename To, typename From, typename = void>
+struct view_would_dangle : std::false_type {};
+
+#if CPP_RESULT_HOSTED && defined(__cpp_lib_ranges)
+template <typename To, typename From>
+struct view_would_dangle<
+    To, From,
+    std::enable_if_t<!std::is_reference_v<To> && !std::is_reference_v<From> &&
+                     std::is_constructible_v<To, From &&>>>
+    : std::bool_constant<
+          std::ranges::borrowed_range<To> && std::ranges::range<From> &&
+          !std::ranges::borrowed_range<From>> {};
+#elif CPP_RESULT_HOSTED
+template <typename C, typename Tr, typename A>
+struct view_would_dangle<std::basic_string_view<C, Tr>, std::basic_string<C, Tr, A>>
+    : std::true_type {};
+#endif
+
+/**
+ * @brief Whether a To payload built from an owned From would dangle.
+ */
+template <typename To, typename From>
+inline constexpr bool view_would_dangle_v = view_would_dangle<To, From>::value;
 
 /**
  * @brief Converts an expression to To following resolve_plan. Illegal conversions are rejected at
@@ -2341,219 +2197,6 @@ struct has_sound_member : std::false_type {};
 template <typename Policy>
 struct has_sound_member<Policy, std::void_t<decltype(Policy::sound)>> : std::true_type {};
 
-/**
- * @brief Whether text contains token.
- *
- * @param text Text to search.
- * @param token Substring to find.
- * @return true if found.
- */
-constexpr bool contains(compat::string_view text, compat::string_view token) noexcept
-{
-    return text.find(token) != compat::string_view::npos;
-}
-
-/**
- * @brief Value argument of a GCC or Clang __PRETTY_FUNCTION__ signature, such as "color::red" from
- *        "[with ... Value = color::red]".
- *
- * @param signature Function signature.
- * @return The argument's spelling, empty if not found.
- */
-constexpr compat::string_view enum_argument_fragment_gnu(compat::string_view signature) noexcept
-{
-    constexpr compat::string_view marker = "Value = ";
-    const std::size_t             marker_position = signature.find(marker);
-
-    if (marker_position == compat::string_view::npos)
-        return {};
-
-    const std::size_t begin = marker_position + marker.size();
-    std::size_t       end = signature.find_first_of(";,]", begin);
-    end = end == compat::string_view::npos ? end : end - begin;
-
-    return signature.substr(begin, end);
-}
-
-/**
- * @brief Value argument of an MSVC __FUNCSIG__ signature: its last top-level template argument.
- *
- * @param signature Function signature.
- * @return The argument's spelling, empty if not found.
- */
-constexpr compat::string_view enum_argument_fragment_msvc(compat::string_view signature) noexcept
-{
-    constexpr compat::string_view suffix = ">(void)";
-
-    const auto end = signature.rfind(suffix);
-    if (end == compat::string_view::npos)
-        return {};
-
-    std::size_t depth = 0;
-    for (std::size_t i = end; i > 0; --i) {
-        const auto c = signature[i - 1];
-
-        if (c == '>') {
-            ++depth;
-        } else if (c == '<') {
-            if (depth != 0)
-                --depth;
-
-        } else if (c == ',' && depth == 0) {
-            return signature.substr(i, end - i);
-        }
-    }
-
-    return {};
-}
-
-/**
- * @brief Value argument of this compiler's function signature.
- *
- * @param signature Function signature.
- * @return The argument's spelling, empty on unsupported compilers.
- */
-constexpr compat::string_view enum_argument_fragment(compat::string_view signature) noexcept
-{
-#if defined(__clang__) || defined(__GNUC__)
-    return enum_argument_fragment_gnu(signature);
-#elif defined(_MSC_VER)
-    return enum_argument_fragment_msvc(signature);
-#else
-    return {};
-#endif
-}
-
-/**
- * @brief Signature of this function, which spells out Value.
- *
- * @tparam E Enum type.
- * @tparam Value Enum value.
- * @return __PRETTY_FUNCTION__ or __FUNCSIG__.
- */
-template <typename E, E Value>
-constexpr auto enum_value_signature()
-{
-#if defined(__clang__) || defined(__GNUC__)
-    return compat::string_view(__PRETTY_FUNCTION__, sizeof(__PRETTY_FUNCTION__) - 1);
-#elif defined(_MSC_VER)
-    return compat::string_view(__FUNCSIG__, sizeof(__FUNCSIG__) - 1);
-#else
-    static_assert(always_false_v<E>, "Automatic enum reflection is unsupported on this compiler.");
-#endif
-}
-
-/**
- * @brief Whether Value is a named enumerator of E.
- *
- * Reads the compiler's spelling of Value, which prints an unnamed value as a cast or a number.
- * Clang's "(anonymous namespace)::" prefix is skipped first.
- *
- * @tparam E Enum type.
- * @tparam Value Value to check.
- * @return true for a named enumerator.
- */
-template <typename E, E Value>
-constexpr bool is_named_enum_value()
-{
-    static_assert(std::is_enum_v<E>);
-
-    constexpr auto signature = enum_value_signature<E, Value>();
-    constexpr auto fragment = enum_argument_fragment(signature);
-
-    // Clang prefixes enumerators of enums in an anonymous namespace with "(anonymous namespace)::",
-    // which would otherwise read as the "(E)3" spelling of an unnamed value.
-    constexpr compat::string_view anonymous_prefix = "(anonymous namespace)::";
-    constexpr auto                name =
-        fragment.find(anonymous_prefix) == 0U ? fragment.substr(anonymous_prefix.size()) : fragment;
-
-    if (name.empty())
-        return false;
-
-    const char lead = name[0];
-    if (lead == '(' || lead == '-' || (lead >= '0' && lead <= '9'))
-        return false;
-
-    return !contains(name, "{") && !contains(name, "static_cast");
-}
-
-/**
- * @brief SplitMix64 mixing step.
- *
- * @param value Input.
- * @return Mixed output.
- */
-constexpr std::uint64_t splitmix64(std::uint64_t value) noexcept
-{
-    value += 0x9e3779b97f4a7c15ULL;
-    value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
-    value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
-
-    return value ^ (value >> 31U);
-}
-
-/**
- * @brief Seed of the candidate sequence for enum sentinels.
- *
- * The sequence is the same for every enum and every compiler, so which candidate is chosen depends
- * only on which values the enum names. Seeding from the type's spelling would give the same enum
- * different sentinels under GCC, Clang and MSVC, and break code that passes a Result between
- * objects built by different compilers.
- */
-inline constexpr std::uint64_t enum_sentinel_seed = 0x6370'705f'7265'7375ULL;
-
-/**
- * @brief I-th candidate sentinel for T: splitmix64 of the seed plus I, truncated to the underlying
- *        type.
- */
-template <typename T, std::size_t I>
-inline constexpr std::underlying_type_t<T> hashed_enum_candidate =
-    static_cast<std::underlying_type_t<T>>(
-        splitmix64(enum_sentinel_seed + static_cast<std::uint64_t>(I)));
-
-/**
- * @brief First candidate that is not a named enumerator of T.
- *
- * @tparam T Enum type.
- * @tparam I Candidate to start at.
- * @return The sentinel. The last candidate is returned even if it is named; automatic_sentinel
- *         rejects that at compile time.
- */
-template <typename T, std::size_t I = 0>
-constexpr std::underlying_type_t<T> find_hashed_enum_sentinel()
-{
-    constexpr std::underlying_type_t<T> candidate = hashed_enum_candidate<T, I>;
-
-    // lazy candidate probing
-    if constexpr (
-        I + 1 >= ENUM_SENTINEL_PROBE_CANDIDATE_COUNT ||
-        !is_named_enum_value<T, static_cast<T>(candidate)>()) {
-        return candidate;
-    } else {
-        return find_hashed_enum_sentinel<T, I + 1>();
-    }
-}
-
-/**
- * @brief Niche sentinel for a scoped enum.
- *
- * @tparam E Enum type.
- * @return A value of E's underlying type that is not a named enumerator.
- */
-template <typename E>
-constexpr std::underlying_type_t<E> find_automatic_enum_sentinel()
-{
-    static_assert(std::is_enum_v<E>);
-    static_assert(
-        ENUM_SENTINEL_PROBE_CANDIDATE_COUNT > 0,
-        "ENUM_SENTINEL_PROBE_CANDIDATE_COUNT must probe at least one candidate");
-
-    // Hashed candidates for every size: counting up from the minimum would pick the values most
-    // likely to be used without a name, such as 0 for a flags enum or the value after the last
-    // enumerator.
-    return find_hashed_enum_sentinel<E>();
-}
-
 }  // namespace detail
 
 /**
@@ -2606,74 +2249,37 @@ struct automatic_sentinel<bool> : sentinel_bits<std::uint8_t{0xfe}> {
 };
 
 /**
- * @brief float: a quiet NaN with an unusual payload.
+ * @brief Sentinel members of an object pointer whose pointee is aligned to 2 or more: the
+ *        address 1, which has the lowest alignment bit set, so no pointer to such an object can
+ *        equal it.
  */
-template <>
-struct automatic_sentinel<float> : sentinel_bits<std::uint32_t{0x7fed'cba9U}> {
-    static_assert(std::numeric_limits<float>::is_iec559);
-};
-
-/**
- * @brief double: a quiet NaN with an unusual payload.
- */
-template <>
-struct automatic_sentinel<double> : sentinel_bits<std::uint64_t{0x7ff8'fedc'ba98'7654ULL}> {
-    static_assert(std::numeric_limits<double>::is_iec559);
-};
-
-/**
- * @brief Pointers: an address outside the target's user address space.
- */
-template <typename T>
-struct automatic_sentinel<T, std::enable_if_t<std::is_pointer_v<T>>> {
+template <typename T, bool = (alignof(std::remove_pointer_t<T>) >= 2)>
+struct pointer_sentinel {
     using representation_type = std::uintptr_t;
 
-#if defined(__x86_64__) || defined(_M_X64)
-    static constexpr representation_type value = 0x7fff'ffff'ffff'ffffULL;  // outside user space
-#elif defined(__i386__) || defined(_M_IX86)
-    static constexpr representation_type value = 0xffff'fff7U;  // outside user space
-#elif defined(__aarch64__) || defined(_M_ARM64)
-    static constexpr representation_type value = 0x00ff'ffff'ffff'ffffULL;  // outside user space
-#elif defined(__arm__) || defined(_M_ARM)
-    static constexpr representation_type value = 0xffff'fff7U;  // outside user space
-#elif defined(__riscv) && __riscv_xlen == 64
-    static constexpr representation_type value = 0x7fff'ffff'ffff'ffffULL;  // outside user space
-#elif defined(__riscv) && __riscv_xlen == 32
-    static constexpr representation_type value = 0xffff'fff7U;  // outside user space
-#else
-    static_assert(
-        always_false_v<T>, "No automatic pointer sentinel is configured for this target ABI");
-#endif
+    static constexpr representation_type value = 1;  // lowest alignment bit set
 
     static_assert(sizeof(representation_type) == sizeof(T));
 };
 
 /**
- * @brief Whether the compiler spells enum values in function signatures, which the enum niche
- *        needs.
+ * @brief A pointee aligned to 1 (char, std::byte, void-like buffers, packed structs) leaves no
+ *        alignment bit free: no sentinel, so the separate flag is used.
  */
-#if defined(__clang__) || defined(__GNUC__) || defined(_MSC_VER)
-inline constexpr bool has_enum_reflection = true;
-#else
-inline constexpr bool has_enum_reflection = false;
-#endif
+template <typename T>
+struct pointer_sentinel<T, false> {};
 
 /**
- * @brief Scoped enums: a hashed unnamed value, see find_automatic_enum_sentinel(). Unscoped enums
- *        convert implicitly to their underlying type and get no niche.
+ * @brief Object pointers other than void*: a sentinel only where the pointee's alignment leaves
+ *        the lowest bit free. The alignof sits in the base clause, outside SFINAE, so a pointer to
+ *        an incomplete type is a compile error, never a silent switch to a different layout.
+ *        Null stays a valid Ok value. Function pointers get no sentinel: glibc's SIG_IGN is 1.
  */
-template <typename E>
+template <typename T>
 struct automatic_sentinel<
-    E, std::enable_if_t<
-           has_enum_reflection && std::is_enum_v<E> &&
-           !std::is_convertible_v<E, std::underlying_type_t<E>>>> {
-    using representation_type = std::underlying_type_t<E>;
-
-    static constexpr representation_type value =
-        detail::find_automatic_enum_sentinel<E>();  // a hashed unnamed value
-
-    static_assert(!detail::is_named_enum_value<E, static_cast<E>(value)>());
-};
+    T, std::enable_if_t<
+           std::is_pointer_v<T> && !std::is_function_v<std::remove_pointer_t<T>> &&
+           !std::is_void_v<std::remove_pointer_t<T>>>> : pointer_sentinel<T> {};
 
 /**
  * @brief Whether T has an automatic sentinel.
@@ -2777,18 +2383,17 @@ private:
     static_assert(sizeof(representation_type) == sizeof(T));
 
     /**
-     * @brief Whether the reserved representation is itself a value of T: true for floating point,
-     *        enums and null pointers.
+     * @brief Whether the reserved representation is itself a value of T: true for the null pointer
+     *        that stands for an empty stored reference.
      *
      * Then the empty state is just a T holding the sentinel: no type punning, and
-     * constant-evaluable from C++20. The other sentinels (bool 0xfe, out-of-range pointers) are not
-     * valid values of T and live in a union with the raw representation: writes switch the active
-     * member, and has_value() inspects the bytes with bit_cast rather than reading whichever member
-     * is inactive. Runtime-only.
+     * constant-evaluable from C++20. The other sentinels (bool 0xfe, the misaligned pointer 1) are
+     * not valid values of T and live in a union with the raw representation: writes switch the
+     * active member, and has_value() inspects the bytes with bit_cast rather than reading whichever
+     * member is inactive. Runtime-only.
      */
     static constexpr bool sentinel_is_a_value =
-        std::is_floating_point_v<T> || std::is_enum_v<T> ||
-        (std::is_pointer_v<T> && Policy::value == representation_type{0});
+        std::is_pointer_v<T> && Policy::value == representation_type{0};
 
     /**
      * @brief Whether value is the reserved representation.
@@ -2798,28 +2403,10 @@ private:
      */
     [[nodiscard]] static constexpr bool has_reserved_representation(const T &value) noexcept
     {
-        if constexpr (std::is_enum_v<T>) {
-            return static_cast<representation_type>(value) == Policy::value;
-        } else if constexpr (std::is_pointer_v<T> && sentinel_is_a_value) {
+        if constexpr (sentinel_is_a_value) {
             return value == nullptr;
         } else {
             return CPP_RESULT_ROOT::detail::bit_cast<representation_type>(value) == Policy::value;
-        }
-    }
-
-    /**
-     * @brief The reserved representation as a value of T.
-     *
-     * @return The sentinel.
-     */
-    [[nodiscard]] static constexpr T sentinel_value() noexcept
-    {
-        if constexpr (std::is_enum_v<T>) {
-            return static_cast<T>(Policy::value);
-        } else if constexpr (std::is_pointer_v<T>) {
-            return nullptr;
-        } else {
-            return CPP_RESULT_ROOT::detail::bit_cast<T>(Policy::value);
         }
     }
 
@@ -2875,7 +2462,7 @@ private:
     constexpr void write_empty() noexcept
     {
         if constexpr (sentinel_is_a_value) {
-            m_storage = sentinel_value();
+            m_storage = nullptr;
         } else {
             m_storage.repr = Policy::value;
         }
@@ -2920,7 +2507,7 @@ public:
      *
      * @param value Value to store.
      */
-    constexpr compressed_storage(const T &value)
+    constexpr compressed_storage(const T &value) noexcept(std::is_nothrow_copy_constructible_v<T>)
         : compressed_storage()
     {
         emplace(value);
@@ -2931,7 +2518,7 @@ public:
      *
      * @param value Value to store.
      */
-    constexpr compressed_storage(T &&value)
+    constexpr compressed_storage(T &&value) noexcept(std::is_nothrow_move_constructible_v<T>)
         : compressed_storage()
     {
         emplace(compat::move(value));
@@ -2943,7 +2530,8 @@ public:
      * @param args Arguments for T's constructor.
      */
     template <typename... Args>
-    constexpr explicit compressed_storage(compat::in_place_t, Args &&...args)
+    constexpr explicit compressed_storage(compat::in_place_t, Args &&...args) noexcept(
+        std::is_nothrow_constructible_v<T, Args &&...>)
         : compressed_storage()
     {
         emplace(compat::forward<Args>(args)...);
@@ -2976,7 +2564,8 @@ public:
      * @param value Value to store.
      * @return *this.
      */
-    constexpr compressed_storage &operator=(const T &value)
+    constexpr compressed_storage &operator=(const T &value) noexcept(
+        std::is_nothrow_copy_constructible_v<T>)
     {
         emplace(value);
         return *this;
@@ -2988,7 +2577,8 @@ public:
      * @param value Value to store.
      * @return *this.
      */
-    constexpr compressed_storage &operator=(T &&value)
+    constexpr compressed_storage &operator=(T &&value) noexcept(
+        std::is_nothrow_move_constructible_v<T>)
     {
         emplace(compat::move(value));
         return *this;
@@ -3175,19 +2765,19 @@ public:
      * @brief Replaces the content with a T constructed from args.
      *
      * A niche storage rejects a value equal to the reserved representation through
-     * bad_sentinel_value_access(), unless the policy is sound.
+     * reject_sentinel_value(), unless the policy is sound.
      *
      * @param args Arguments for T's constructor.
      * @return Reference to the new value.
      */
     template <typename... Args>
-    constexpr T &emplace(Args &&...args)
+    constexpr T &emplace(Args &&...args) noexcept(std::is_nothrow_constructible_v<T, Args &&...>)
     {
         T candidate(compat::forward<Args>(args)...);
 
         if constexpr (!policy_is_sound) {
             if (has_reserved_representation(candidate))
-                bad_sentinel_value_access();
+                reject_sentinel_value();
         }
 
         reset();
@@ -3317,6 +2907,12 @@ protected:
     {
         if (this != compat::addressof(other)) {
             if (other.has_value()) {
+                if constexpr (std::is_copy_assignable_v<T>) {
+                    if (has_value()) {
+                        **this = *other;  // keeps the value's resources, and the value on a throw
+                        return;
+                    }
+                }
                 emplace(*other);
             } else {
                 reset();
@@ -3330,11 +2926,19 @@ protected:
      * @param other Storage to move from.
      */
     template <typename Other>
-    constexpr void move_assign_from(Other &&other) noexcept(std::is_nothrow_move_constructible_v<T>)
+    constexpr void move_assign_from(Other &&other) noexcept(
+        std::is_nothrow_move_constructible_v<T> &&
+        (!std::is_move_assignable_v<T> || std::is_nothrow_move_assignable_v<T>))
     {
         if (static_cast<const void *>(this) !=
             static_cast<const void *>(compat::addressof(other))) {
             if (other.has_value()) {
+                if constexpr (std::is_move_assignable_v<T>) {
+                    if (has_value()) {
+                        **this = compat::move(*other);
+                        return;
+                    }
+                }
                 emplace(compat::move(*other));
             } else {
                 reset();
@@ -3635,7 +3239,7 @@ public:
      * @brief Replaces the content with a T constructed from args.
      *
      * A niche storage rejects a value equal to the reserved representation through
-     * bad_sentinel_value_access(), unless the policy is sound.
+     * reject_sentinel_value(), unless the policy is sound.
      *
      * @param args Arguments for T's constructor.
      * @return Reference to the new value.
@@ -4131,7 +3735,7 @@ public:
      * @brief Replaces the content with a T constructed from args.
      *
      * A niche storage rejects a value equal to the reserved representation through
-     * bad_sentinel_value_access(), unless the policy is sound.
+     * reject_sentinel_value(), unless the policy is sound.
      *
      * @param args Arguments for T's constructor.
      * @return Reference to the new value.
@@ -4254,11 +3858,29 @@ constexpr void swap(optional<T, Policy> &lhs, optional<T, Policy> &rhs) noexcept
 /**
  * @brief Niche policy for a one-sided payload: non-null for references, the automatic default
  *        otherwise.
+ *
+ * Chosen by specialization rather than std::conditional_t, which would name both policies: the
+ * default for a reference's stored pointer asks for the referent's alignment, and a reference to an
+ * incomplete type must not need it.
+ */
+template <typename T, bool = std::is_lvalue_reference_v<T>>
+struct niche_policy {
+    using type = storage::default_policy_t<stored_type_t<T>>;
+};
+
+/**
+ * @brief A reference: stored as a pointer that is never null.
  */
 template <typename T>
-using niche_policy_t = std::conditional_t<
-    std::is_lvalue_reference_v<T>, storage::nonnull_pointer_policy<stored_type_t<T>>,
-    storage::default_policy_t<stored_type_t<T>>>;
+struct niche_policy<T, true> {
+    using type = storage::nonnull_pointer_policy<stored_type_t<T>>;
+};
+
+/**
+ * @brief Niche policy for a one-sided payload.
+ */
+template <typename T>
+using niche_policy_t = typename niche_policy<T>::type;
 
 /**
  * @brief Raw union of both wrappers; the owner tracks which one is alive.
@@ -4380,20 +4002,55 @@ protected:
     template <typename Other>
     constexpr void assign_same_arm(Other &&other)
     {
+        // ok_state() has no && overload, so an rvalue other is moved from explicitly.
+        constexpr bool from_rvalue = !std::is_lvalue_reference_v<Other>;
+
         if (m_ok) {
-            using OkArg = decltype(compat::forward<Other>(other).ok_state());
+            auto &&src = other.ok_state();
+            using OkArg = std::conditional_t<from_rvalue, wrapper::Ok<T> &&, decltype(src)>;
             if constexpr (std::is_assignable_v<wrapper::Ok<T> &, OkArg>) {
-                ok_state() = compat::forward<Other>(other).ok_state();
+                ok_state() = static_cast<OkArg>(src);
             } else {
-                reinit<true>(compat::forward<Other>(other).ok_state());
+                replace_in_place<true>(static_cast<OkArg>(src));
             }
         } else {
-            using ErrArg = decltype(compat::forward<Other>(other).err_state());
+            auto &&src = other.err_state();
+            using ErrArg = std::conditional_t<from_rvalue, wrapper::Err<E> &&, decltype(src)>;
             if constexpr (std::is_assignable_v<wrapper::Err<E> &, ErrArg>) {
-                err_state() = compat::forward<Other>(other).err_state();
+                err_state() = static_cast<ErrArg>(src);
             } else {
-                reinit<false>(compat::forward<Other>(other).err_state());
+                replace_in_place<false>(static_cast<ErrArg>(src));
             }
+        }
+    }
+
+    /**
+     * @brief Replaces the live payload of the current branch, for a wrapper that cannot be assigned.
+     *
+     * Only done when a throw cannot leave the branch without a payload: the construction is
+     * nothrow, or the new payload is staged first and moved in with a nothrow move. Assignment is
+     * deleted for every other payload (see general_copy_assignable).
+     *
+     * @tparam InOk true for the Ok branch.
+     * @param source Wrapper to construct the new payload from.
+     */
+    template <bool InOk, typename Source>
+    CPP_RESULT_CONSTEXPR_LEAST_CPP20 void replace_in_place(Source &&source)
+    {
+        using target = std::conditional_t<InOk, wrapper::Ok<T>, wrapper::Err<E>>;
+        auto *slot = current_slot<InOk>();
+
+        if constexpr (std::is_nothrow_constructible_v<target, Source>) {
+            compat::destroy_at(slot);
+            construct_in_place(slot, compat::forward<Source>(source));
+        } else {
+            static_assert(
+                std::is_nothrow_move_constructible_v<target>,
+                "Replacing a payload that cannot be assigned needs a nothrow construction or a "
+                "nothrow move constructor, otherwise a throw leaves no live payload.");
+            target staged(compat::forward<Source>(source));
+            compat::destroy_at(slot);
+            construct_in_place(slot, compat::move(staged));
         }
     }
 
@@ -4420,6 +4077,8 @@ protected:
 
         using current = std::conditional_t<ToOk, wrapper::Err<E>, wrapper::Ok<T>>;
 
+        CPP_RESULT_ASSERT(m_ok != ToOk && "reinit() switches branches; replace_in_place() stays");
+
         if constexpr (std::is_nothrow_constructible_v<target, Source>) {
             destroy_active();
             construct_in_place(slot, compat::forward<Source>(source));
@@ -4432,7 +4091,7 @@ protected:
                 std::is_nothrow_move_constructible_v<current>,
                 "Cross-arm assignment needs one of the two payloads to be nothrow "
                 "move constructible, otherwise a throw leaves no active member.");
-#if CPP_RESULT_HAS_EXCEPTIONS
+#if CPP_RESULT_EXCEPTIONS_ENABLED
             current rollback(compat::move(current_state<!ToOk>()));
 
             destroy_active();
@@ -4526,7 +4185,11 @@ protected:
     template <typename Other>
     constexpr void move_assign_from(Other &&other) noexcept(
         std::is_nothrow_move_constructible_v<wrapper::Ok<T>> &&
-        std::is_nothrow_move_constructible_v<wrapper::Err<E>>)
+        std::is_nothrow_move_constructible_v<wrapper::Err<E>> &&
+        (!std::is_move_assignable_v<wrapper::Ok<T>> ||
+         std::is_nothrow_move_assignable_v<wrapper::Ok<T>>) &&
+        (!std::is_move_assignable_v<wrapper::Err<E>> ||
+         std::is_nothrow_move_assignable_v<wrapper::Err<E>>))
     {
         general_result_storage_core &rhs = other;
 
@@ -4819,6 +4482,46 @@ inline constexpr bool general_move_constructible =
     move_constructible_v<wrapper::Ok<T>> && move_constructible_v<wrapper::Err<E>>;
 
 /**
+ * @brief Whether a live branch W can take a new payload from Source: by W's assignment, or by
+ *        replace_in_place(), which needs a nothrow construction or a nothrow move.
+ */
+template <typename W, typename Source>
+inline constexpr bool same_arm_assignable_v =
+    std::is_assignable_v<W &, Source> || std::is_nothrow_constructible_v<W, Source> ||
+    (std::is_constructible_v<W, Source> && std::is_nothrow_move_constructible_v<W>);
+
+/**
+ * @brief Whether reinit() can switch from branch Cur to branch W built from Source and keep the
+ *        strong guarantee: one of its three cases applies.
+ */
+template <typename W, typename Cur, typename Source>
+inline constexpr bool cross_arm_assignable_v =
+    std::is_constructible_v<W, Source> &&
+    (std::is_nothrow_constructible_v<W, Source> || std::is_nothrow_move_constructible_v<W> ||
+     std::is_nothrow_move_constructible_v<Cur>);
+
+/**
+ * @brief Whether copy assignment is valid on every path it may take at run time.
+ */
+template <typename T, typename E>
+inline constexpr bool general_copy_assignable =
+    general_copy_constructible<T, E> &&
+    same_arm_assignable_v<wrapper::Ok<T>, const wrapper::Ok<T> &> &&
+    same_arm_assignable_v<wrapper::Err<E>, const wrapper::Err<E> &> &&
+    cross_arm_assignable_v<wrapper::Ok<T>, wrapper::Err<E>, const wrapper::Ok<T> &> &&
+    cross_arm_assignable_v<wrapper::Err<E>, wrapper::Ok<T>, const wrapper::Err<E> &>;
+
+/**
+ * @brief Whether move assignment is valid on every path it may take at run time.
+ */
+template <typename T, typename E>
+inline constexpr bool general_move_assignable =
+    general_move_constructible<T, E> && same_arm_assignable_v<wrapper::Ok<T>, wrapper::Ok<T> &&> &&
+    same_arm_assignable_v<wrapper::Err<E>, wrapper::Err<E> &&> &&
+    cross_arm_assignable_v<wrapper::Ok<T>, wrapper::Err<E>, wrapper::Ok<T> &&> &&
+    cross_arm_assignable_v<wrapper::Err<E>, wrapper::Ok<T>, wrapper::Err<E> &&>;
+
+/**
  * @brief Whether both wrappers are trivially copy constructible.
  */
 template <typename T, typename E>
@@ -4860,7 +4563,7 @@ using general_result_move_ctor_layer = move_ctor_layer<
  */
 template <typename T, typename E>
 using general_result_copy_assign_layer = copy_assign_layer<
-    general_result_move_ctor_layer<T, E>, general_copy_constructible<T, E>,
+    general_result_move_ctor_layer<T, E>, general_copy_assignable<T, E>,
     general_triv_copy<T, E> && general_triv_dtor<T, E> &&
         std::is_trivially_copy_assignable_v<wrapper::Ok<T>> &&
         std::is_trivially_copy_assignable_v<wrapper::Err<E>>>;
@@ -4870,7 +4573,7 @@ using general_result_copy_assign_layer = copy_assign_layer<
  */
 template <typename T, typename E>
 using general_result_storage_impl = move_assign_layer<
-    general_result_copy_assign_layer<T, E>, general_move_constructible<T, E>,
+    general_result_copy_assign_layer<T, E>, general_move_assignable<T, E>,
     general_triv_move<T, E> && general_triv_dtor<T, E> &&
         std::is_trivially_move_assignable_v<wrapper::Ok<T>> &&
         std::is_trivially_move_assignable_v<wrapper::Err<E>>>;
@@ -4915,25 +4618,40 @@ public:
 /**
  * @brief Whether a reference Ok and a small trivially copyable E fit into one tagged word.
  */
+template <typename T>
+struct aligned_at_least_2 : std::bool_constant<(alignof(T) >= 2)> {};
+
+/**
+ * @brief Whether E is a value small and trivial enough for the inline slot.
+ */
+template <typename E>
+struct inline_err_candidate
+    : std::bool_constant<
+          std::is_trivially_copyable_v<E> && std::is_trivially_destructible_v<E> &&
+          sizeof(E) <= sizeof(std::uintptr_t) / 2 && alignof(E) <= sizeof(std::uintptr_t) / 2> {};
+
+/**
+ * @brief Whether a reference Ok and a small trivially copyable E fit into one tagged word. Lazy:
+ *        alignof(T) is only asked once E qualifies, so Result<Incomplete &, std::string> works.
+ */
 template <typename T, typename E>
-inline constexpr bool ref_partition_inline =
-    alignof(T) >= 2 && !std::is_reference_v<E> && std::is_trivially_copyable_v<E> &&
-    std::is_trivially_destructible_v<E> && sizeof(E) <= sizeof(std::uintptr_t) / 2 &&
-    alignof(E) <= sizeof(std::uintptr_t) / 2;
+inline constexpr bool ref_partition_inline = std::conjunction_v<
+    std::negation<std::is_reference<E>>, inline_err_candidate<E>, aligned_at_least_2<T>>;
 
 /**
  * @brief Whether a reference Ok and a reference Err fit into one tagged pointer.
  */
 template <typename T, typename E>
-inline constexpr bool ref_partition_paired =
-    alignof(T) >= 2 && std::is_lvalue_reference_v<E> && alignof(std::remove_reference_t<E>) >= 2;
+inline constexpr bool ref_partition_paired = std::conjunction_v<
+    std::is_lvalue_reference<E>, aligned_at_least_2<T>,
+    aligned_at_least_2<std::remove_reference_t<E>>>;
 
 /**
  * @brief Whether a Result<T&, E> uses tagged_ref_storage.
  */
 template <typename T, typename E>
 inline constexpr bool ref_partition_viable =
-    ref_partition_inline<T, E> || ref_partition_paired<T, E>;
+    native_little_endian && (ref_partition_inline<T, E> || ref_partition_paired<T, E>);
 
 /**
  * @brief Selects tagged_ref_storage's Ok constructor.
@@ -5209,9 +4927,9 @@ public:
      * @brief Copyable and movable whenever the payloads are.
      */
     result_storage(const result_storage &) = default;
-    result_storage(result_storage &&) noexcept = default;
+    result_storage(result_storage &&) = default;
     result_storage &operator=(const result_storage &) = default;
-    result_storage &operator=(result_storage &&) noexcept = default;
+    result_storage &operator=(result_storage &&) = default;
 
     /**
      * @brief Whether the Ok branch is active.
@@ -5310,9 +5028,9 @@ public:
      * @brief Copyable and movable whenever the payloads are.
      */
     result_storage(const result_storage &) = default;
-    result_storage(result_storage &&) noexcept = default;
+    result_storage(result_storage &&) = default;
     result_storage &operator=(const result_storage &) = default;
-    result_storage &operator=(result_storage &&) noexcept = default;
+    result_storage &operator=(result_storage &&) = default;
 
     /**
      * @brief Whether the Ok branch is active.
@@ -5436,9 +5154,9 @@ public:
      * @brief Copyable and movable whenever the payloads are.
      */
     result_storage(const result_storage &) = default;
-    result_storage(result_storage &&) noexcept = default;
+    result_storage(result_storage &&) = default;
     result_storage &operator=(const result_storage &) = default;
-    result_storage &operator=(result_storage &&) noexcept = default;
+    result_storage &operator=(result_storage &&) = default;
 
     /**
      * @brief Whether the Ok branch is active.
@@ -5555,9 +5273,9 @@ public:
      * @brief Copyable and movable whenever the payloads are.
      */
     result_storage(const result_storage &) = default;
-    result_storage(result_storage &&) noexcept = default;
+    result_storage(result_storage &&) = default;
     result_storage &operator=(const result_storage &) = default;
-    result_storage &operator=(result_storage &&) noexcept = default;
+    result_storage &operator=(result_storage &&) = default;
 
     /**
      * @brief Whether the Ok branch is active.
@@ -5660,7 +5378,7 @@ struct caller {
  *
  * Built implicitly from Ok(value) or Err(error). T and E may each be an object type, an lvalue
  * reference or void; rvalue references are rejected. The layout is chosen per pair of types: a
- * payload with a spare representation (bool, floating point, pointers, references, scoped enums)
+ * payload with a spare representation (bool, references, pointers to types aligned to 2 or more)
  * carries the branch in it when the other side is void, two lvalue references share one pointer
  * word, and everything else is a union plus a flag.
  *
@@ -5671,11 +5389,17 @@ struct caller {
  * @tparam E Err payload: an object type, an lvalue reference or void.
  */
 template <typename T, typename E>
-class [[nodiscard]] Result : private detail::result_storage<T, E> {
+class [[nodiscard]] Result
+    : private detail::result_storage<detail::storage_payload_t<T>, detail::storage_payload_t<E>> {
     static_assert(!std::is_rvalue_reference_v<T>, "Result<T&&, E> is not supported.");
     static_assert(!std::is_rvalue_reference_v<E>, "Result<T, E&&> is not supported.");
+    static_assert(
+        std::is_reference_v<T> || !std::is_volatile_v<T>, "Result<volatile T, E> is not supported.");
+    static_assert(
+        std::is_reference_v<E> || !std::is_volatile_v<E>, "Result<T, volatile E> is not supported.");
 
-    using storage = detail::result_storage<T, E>;
+    using storage =
+        detail::result_storage<detail::storage_payload_t<T>, detail::storage_payload_t<E>>;
 
     /**
      * @brief The storage base.
@@ -5724,11 +5448,41 @@ public:
      * @tparam U Payload type of the wrapper.
      * @param ok Wrapper to take the payload from. Consumed: an lvalue wrapper must be moved in.
      */
-    template <typename U, std::enable_if_t<detail::resolve_plan<T, U>::legal, int> = 0>
-    constexpr Result(wrapper::Ok<U> &&ok)
+    template <
+        typename U,
+        std::enable_if_t<
+            detail::resolve_plan<T, U>::converts_implicitly &&
+                !detail::view_would_dangle_v<T, U>,
+            int> = 0>
+    constexpr Result(wrapper::Ok<U> &&ok) noexcept(detail::resolve_plan<T, U>::nothrow)
         : storage(compat::move(ok))
     {
     }
+
+    /**
+     * @brief Same, through an explicit constructor (std::unique_ptr<W> from W*, std::vector<int>
+     *        from a size): only direct-initialization may do that, as with std::expected.
+     */
+    template <
+        typename U,
+        std::enable_if_t<
+            detail::resolve_plan<T, U>::legal &&
+                !detail::resolve_plan<T, U>::converts_implicitly &&
+                !detail::view_would_dangle_v<T, U>,
+            bool> = true>
+    constexpr explicit Result(wrapper::Ok<U> &&ok) noexcept(detail::resolve_plan<T, U>::nothrow)
+        : storage(compat::move(ok))
+    {
+    }
+
+    /**
+     * @brief Rejected: the payload is a view (string_view, span, a borrowed range) and the wrapper
+     *        owns what it would view, which dies at the end of the full-expression.
+     */
+    template <
+        typename U,
+        std::enable_if_t<detail::view_would_dangle_v<T, U>, long> = 0>
+    Result(wrapper::Ok<U> &&ok) = delete;
 
     /**
      * @brief Creates an Err Result. Implicit, so Err(error) converts wherever a Result is expected.
@@ -5740,11 +5494,41 @@ public:
      * @tparam G Payload type of the wrapper.
      * @param err Wrapper to take the payload from. Consumed: an lvalue wrapper must be moved in.
      */
-    template <typename G, std::enable_if_t<detail::resolve_plan<E, G>::legal, int> = 0>
-    constexpr Result(wrapper::Err<G> &&err)
+    template <
+        typename G,
+        std::enable_if_t<
+            detail::resolve_plan<E, G>::converts_implicitly &&
+                !detail::view_would_dangle_v<E, G>,
+            int> = 0>
+    constexpr Result(wrapper::Err<G> &&err) noexcept(detail::resolve_plan<E, G>::nothrow)
         : storage(compat::move(err))
     {
     }
+
+    /**
+     * @brief Same, through an explicit constructor (std::unique_ptr<W> from W*, std::vector<int>
+     *        from a size): only direct-initialization may do that, as with std::expected.
+     */
+    template <
+        typename G,
+        std::enable_if_t<
+            detail::resolve_plan<E, G>::legal &&
+                !detail::resolve_plan<E, G>::converts_implicitly &&
+                !detail::view_would_dangle_v<E, G>,
+            bool> = true>
+    constexpr explicit Result(wrapper::Err<G> &&err) noexcept(detail::resolve_plan<E, G>::nothrow)
+        : storage(compat::move(err))
+    {
+    }
+
+    /**
+     * @brief Rejected: the payload is a view (string_view, span, a borrowed range) and the wrapper
+     *        owns what it would view, which dies at the end of the full-expression.
+     */
+    template <
+        typename G,
+        std::enable_if_t<detail::view_would_dangle_v<E, G>, long> = 0>
+    Result(wrapper::Err<G> &&err) = delete;
 
     /**
      * @brief Copyable and movable whenever both payloads are. Moving moves the payload; the source
@@ -5801,7 +5585,7 @@ public:
                 _loc.function,
                 "Tried to unwrap_ref a Result containing an error");
 
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -5821,7 +5605,7 @@ public:
                 _loc.function,
                 "Tried to unwrap_ref a Result containing an error");
 
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -5863,7 +5647,7 @@ public:
         if (!is_err())
             CPP_RESULT_ERROR(_loc.file, _loc.function, "Tried to unwrap_err_ref an Ok Result");
 
-        return storage_ref().err_ref();
+        return detail::lend<E>(storage_ref().err_ref());
     }
 
     /**
@@ -5879,7 +5663,7 @@ public:
         if (!is_err())
             CPP_RESULT_ERROR(_loc.file, _loc.function, "Tried to unwrap_err_ref an Ok Result");
 
-        return storage_ref().err_ref();
+        return detail::lend<E>(storage_ref().err_ref());
     }
 
     // =============================================================================================
@@ -5953,7 +5737,7 @@ public:
                 _loc.function,
                 "Tried to unwrap a Result containing an error");
 
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -5972,7 +5756,7 @@ public:
                 _loc.function,
                 "Tried to unwrap a Result containing an error");
 
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -5983,7 +5767,7 @@ public:
      *         void T.
      * @pre is_ok(), otherwise CPP_RESULT_ERROR is raised.
      */
-    constexpr T unwrap(detail::caller _loc = {}) &&
+    constexpr detail::owned_t<T> unwrap(detail::caller _loc = {}) &&
     {
         if (!is_ok())
             CPP_RESULT_ERROR(
@@ -6005,7 +5789,7 @@ public:
     template <typename U = T, std::enable_if_t<!std::is_void_v<U>, int> = 0>
     constexpr decltype(auto) unwrap_unchecked([[maybe_unused]] detail::caller _loc = {}) & noexcept
     {
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -6019,7 +5803,7 @@ public:
     constexpr decltype(auto) unwrap_unchecked(
         [[maybe_unused]] detail::caller _loc = {}) const & noexcept
     {
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -6029,7 +5813,7 @@ public:
      * @return The payload by value, moved out once; the referent if T is a reference.
      * @pre is_ok(). Not checked: reading an Err this way is undefined behaviour.
      */
-    constexpr T unwrap_unchecked([[maybe_unused]] detail::caller _loc = {}) &&
+    constexpr detail::owned_t<T> unwrap_unchecked([[maybe_unused]] detail::caller _loc = {}) &&
     {
         if constexpr (!std::is_void_v<T>)
             return compat::move(*this).storage_ref().take_ok();
@@ -6048,7 +5832,7 @@ public:
         if (!is_err())
             CPP_RESULT_ERROR(_loc.file, _loc.function, "Tried to unwrap_err an Ok Result");
 
-        return storage_ref().err_ref();
+        return detail::lend<E>(storage_ref().err_ref());
     }
 
     /**
@@ -6064,7 +5848,7 @@ public:
         if (!is_err())
             CPP_RESULT_ERROR(_loc.file, _loc.function, "Tried to unwrap_err an Ok Result");
 
-        return storage_ref().err_ref();
+        return detail::lend<E>(storage_ref().err_ref());
     }
 
     /**
@@ -6075,7 +5859,7 @@ public:
      *         void E.
      * @pre is_err(), otherwise CPP_RESULT_ERROR is raised.
      */
-    constexpr E unwrap_err(detail::caller _loc = {}) &&
+    constexpr detail::owned_t<E> unwrap_err(detail::caller _loc = {}) &&
     {
         if (!is_err())
             CPP_RESULT_ERROR(_loc.file, _loc.function, "Tried to unwrap_err an Ok Result");
@@ -6095,7 +5879,7 @@ public:
     constexpr decltype(auto) unwrap_err_unchecked(
         [[maybe_unused]] detail::caller _loc = {}) & noexcept
     {
-        return storage_ref().err_ref();
+        return detail::lend<E>(storage_ref().err_ref());
     }
 
     /**
@@ -6109,7 +5893,7 @@ public:
     constexpr decltype(auto) unwrap_err_unchecked(
         [[maybe_unused]] detail::caller _loc = {}) const & noexcept
     {
-        return storage_ref().err_ref();
+        return detail::lend<E>(storage_ref().err_ref());
     }
 
     /**
@@ -6119,7 +5903,7 @@ public:
      * @return The error by value, moved out once; the referent if E is a reference.
      * @pre is_err(). Not checked: reading an Ok this way is undefined behaviour.
      */
-    constexpr E unwrap_err_unchecked([[maybe_unused]] detail::caller _loc = {}) &&
+    constexpr detail::owned_t<E> unwrap_err_unchecked([[maybe_unused]] detail::caller _loc = {}) &&
     {
         if constexpr (!std::is_void_v<E>)
             return compat::move(*this).storage_ref().take_err();
@@ -6134,11 +5918,11 @@ public:
      */
     template <
         typename U,
-        std::enable_if_t<!std::is_void_v<T> && std::is_constructible_v<T, U &&>, int> = 0>
-    constexpr T unwrap_or(U &&fallback) const &
+        std::enable_if_t<!std::is_void_v<T> && std::is_convertible_v<U &&, T>, int> = 0>
+    constexpr detail::owned_t<T> unwrap_or(U &&fallback) const &
     {
         return is_err() ? static_cast<T>(compat::forward<U>(fallback))
-                        : detail::resolve_expression<T>(storage_ref().ok_ref());
+                        : detail::resolve_expression<detail::owned_t<T>>(storage_ref().ok_ref());
     }
 
     /**
@@ -6150,12 +5934,12 @@ public:
      */
     template <
         typename U,
-        std::enable_if_t<!std::is_void_v<T> && std::is_constructible_v<T, U &&>, int> = 0>
-    constexpr T unwrap_or(U &&fallback) &&
+        std::enable_if_t<!std::is_void_v<T> && std::is_convertible_v<U &&, T>, int> = 0>
+    constexpr detail::owned_t<T> unwrap_or(U &&fallback) &&
     {
         return is_err()
                    ? static_cast<T>(compat::forward<U>(fallback))
-                   : detail::resolve_expression<T>(compat::move(*this).storage_ref().take_ok());
+                   : detail::resolve_expression<detail::owned_t<T>>(compat::move(*this).storage_ref().take_ok());
     }
 
     /**
@@ -6166,7 +5950,7 @@ public:
      * @return A copy of the payload, or T{}.
      */
     template <
-        typename U = T,
+        typename U = detail::owned_t<T>,
         std::enable_if_t<
             !std::is_void_v<U> && !std::is_reference_v<U> && std::is_default_constructible_v<U>,
             int> = 0>
@@ -6185,7 +5969,7 @@ public:
      * @return The payload, moved out once, or T{}.
      */
     template <
-        typename U = T,
+        typename U = detail::owned_t<T>,
         std::enable_if_t<
             !std::is_void_v<U> && !std::is_reference_v<U> && std::is_default_constructible_v<U>,
             int> = 0>
@@ -6211,7 +5995,7 @@ public:
             if constexpr (std::is_void_v<T>) {
                 return;
             } else {
-                return storage_ref().ok_ref();
+                return detail::lend<T>(storage_ref().ok_ref());
             }
         }
 
@@ -6244,7 +6028,7 @@ public:
             if constexpr (std::is_void_v<T>) {
                 return;
             } else {
-                return storage_ref().ok_ref();
+                return detail::lend<T>(storage_ref().ok_ref());
             }
         }
 
@@ -6271,7 +6055,7 @@ public:
      *
      * @return The payload by value, moved out once; nothing for a void T.
      */
-    constexpr T unwrap_or_throw() &&
+    constexpr detail::owned_t<T> unwrap_or_throw() &&
     {
         if (is_ok()) {
             if constexpr (std::is_void_v<T>) {
@@ -6326,7 +6110,7 @@ public:
         if (!is_ok())
             CPP_RESULT_ERROR(_loc.file, _loc.function, message);
 
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -6344,7 +6128,7 @@ public:
         if (!is_ok())
             CPP_RESULT_ERROR(_loc.file, _loc.function, message);
 
-        return storage_ref().ok_ref();
+        return detail::lend<T>(storage_ref().ok_ref());
     }
 
     /**
@@ -6359,7 +6143,7 @@ public:
      * @pre is_ok(), otherwise CPP_RESULT_ERROR is raised with message.
      */
     template <typename Message>
-    constexpr T expect(const Message &message, detail::caller _loc = {}) &&
+    constexpr detail::owned_t<T> expect(const Message &message, detail::caller _loc = {}) &&
     {
         if (!is_ok())
             CPP_RESULT_ERROR(_loc.file, _loc.function, message);
@@ -6480,7 +6264,7 @@ public:
     template <
         typename Fn, typename Fallback, typename Call = detail::ok_invoke_plan<T, storage, Fn &&>,
         std::enable_if_t<Call::legal, int> = 0>
-    [[nodiscard]] constexpr decltype(auto) map_or(Fn &&fn, Fallback &&fallback) &&
+    [[nodiscard]] constexpr decltype(auto) map_or(Fallback &&fallback, Fn &&fn) &&
     {
         using RawReturn = typename Call::result_type;
 
@@ -6493,7 +6277,7 @@ public:
             using FallbackSource = detail::captured_type_t<Fallback &&>;
 
             static_assert(
-                detail::resolve_plan<Output, FallbackSource>::legal,
+                detail::resolve_plan<Output, FallbackSource>::converts_implicitly,
                 "map_or fallback cannot be safely resolved to the callback output type.");
 
             if (is_ok()) {
@@ -6525,7 +6309,7 @@ public:
         typename Fn, typename FnOther, typename OkCall = detail::ok_invoke_plan<T, storage, Fn &&>,
         typename ErrCall = detail::err_invoke_plan<E, storage, FnOther &&>,
         std::enable_if_t<OkCall::legal && ErrCall::legal, int> = 0>
-    [[nodiscard]] constexpr auto map_or_else(Fn &&fn, FnOther &&other) &&
+    [[nodiscard]] constexpr auto map_or_else(FnOther &&other, Fn &&fn) &&
     {
         using OkRet = typename OkCall::result_type;
         using ErrRet = typename ErrCall::result_type;
@@ -6812,73 +6596,6 @@ public:
 // Error propagation (CPP_RESULT_TRY)
 // =================================================================================================
 
-/**
- * @brief What CPP_RESULT_TRY yields for a Result<T&, E>: the referent, as a reference-like holder.
- *
- * A statement expression returns its value by value, so the macro cannot yield a T& itself. The
- * holder carries the referent's address instead and converts to T&, so T &x = CPP_RESULT_TRY(...)
- * and passing it to a T& parameter refer to the original object. auto deduces the holder itself;
- * use get(), operator* or operator-> to reach the referent. There is no assignment operator, so
- * writing through the holder is always explicit.
- *
- * @tparam T Referred-to type, possibly const.
- */
-template <typename T>
-class try_reference {
-    T *m_referent;  // never null
-
-public:
-    /**
-     * @brief Refers to referent.
-     *
-     * @param referent Object to refer to.
-     */
-    constexpr explicit try_reference(T &referent) noexcept
-        : m_referent(compat::addressof(referent))
-    {
-    }
-
-    /**
-     * @brief The referent.
-     *
-     * @return Reference to it.
-     */
-    [[nodiscard]] constexpr T &get() const noexcept
-    {
-        return *m_referent;
-    }
-
-    /**
-     * @brief The referent, so T &x = CPP_RESULT_TRY(...) binds to it.
-     *
-     * @return Reference to it.
-     */
-    constexpr operator T &() const noexcept
-    {
-        return *m_referent;
-    }
-
-    /**
-     * @brief The referent.
-     *
-     * @return Reference to it.
-     */
-    [[nodiscard]] constexpr T &operator*() const noexcept
-    {
-        return *m_referent;
-    }
-
-    /**
-     * @brief Member access on the referent.
-     *
-     * @return Its address.
-     */
-    [[nodiscard]] constexpr T *operator->() const noexcept
-    {
-        return m_referent;
-    }
-};
-
 namespace detail {
 
 /**
@@ -6909,29 +6626,30 @@ template <typename R>
 }
 
 /**
- * @brief The value CPP_RESULT_TRY yields.
+ * @brief What CPP_RESULT_TRY(declaration, expression) initializes or assigns its first argument
+ *        from.
  *
  * @tparam R Declared type of the unwrapped Result: an rvalue reference for a temporary, an lvalue
  *           reference for a named Result.
  * @param result The unwrapped Result.
- * @return For a value payload, the payload as an rvalue for a temporary (moved once into the
- *         result of the macro) or as an lvalue for a named Result (copied). For a reference
- *         payload, a try_reference to the referent. Nothing for a void payload.
+ * @return The referent for a reference payload; the payload as an lvalue for a named Result, which
+ *         is copied from and left intact; the payload moved out once for a temporary.
  * @pre result.is_ok()
  */
 template <typename R>
-constexpr decltype(auto) try_value(std::remove_reference_t<R> &result) noexcept
+[[nodiscard]] constexpr decltype(auto) try_take(std::remove_reference_t<R> &result)
 {
     using ok_type = typename remove_cvref_t<R>::ok_type;
 
-    if constexpr (std::is_void_v<ok_type>) {
-        result.unwrap_unchecked();
-    } else if constexpr (std::is_lvalue_reference_v<ok_type>) {
-        return try_reference<std::remove_reference_t<ok_type>>(result.unwrap_unchecked());
-    } else if constexpr (std::is_lvalue_reference_v<R>) {
+    static_assert(
+        !std::is_void_v<ok_type>,
+        "CPP_RESULT_TRY(declaration, expression): a Result<void, E> has no value to bind; "
+        "propagate it with CPP_RESULT_TRY(expression).");
+
+    if constexpr (std::is_lvalue_reference_v<ok_type> || std::is_lvalue_reference_v<R>) {
         return result.unwrap_unchecked();
     } else {
-        return compat::move(result.unwrap_unchecked());
+        return compat::move(result).unwrap_unchecked();
     }
 }
 
@@ -6939,52 +6657,129 @@ constexpr decltype(auto) try_value(std::remove_reference_t<R> &result) noexcept
 
 CPP_RESULT_NAMESPACE_END
 
-#if defined(__GNUC__) || defined(__clang__)
+/**
+ * @brief Token pasting and argument-count dispatch for CPP_RESULT_TRY. CPP_RESULT_DETAIL_TRY_EXPAND
+ *        makes MSVC's traditional preprocessor split __VA_ARGS__ before the selection, as
+ *        CPP_RESULT_ERROR does.
+ */
+#define CPP_RESULT_DETAIL_TRY_CONCAT_IMPL(a, b) a##b
+#define CPP_RESULT_DETAIL_TRY_CONCAT(a, b)      CPP_RESULT_DETAIL_TRY_CONCAT_IMPL(a, b)
+#define CPP_RESULT_DETAIL_TRY_EXPAND(x)         x
+#define CPP_RESULT_DETAIL_TRY_PICK(                                                               \
+    _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _name, ...)             \
+    _name
 
 /**
- * @brief Paste two tokens after expanding them, for unique names from __COUNTER__.
+ * @brief Removes one pair of parentheses around the declaration, if it has them:
+ *        (auto [a, b]) becomes auto [a, b], and auto v stays auto v.
  */
-#    define CPP_RESULT_DETAIL_CONCAT_IMPL(a, b) a##b
-#    define CPP_RESULT_DETAIL_CONCAT(a, b)      CPP_RESULT_DETAIL_CONCAT_IMPL(a, b)
+#define CPP_RESULT_DETAIL_TRY_UNPAREN(x) \
+    CPP_RESULT_DETAIL_TRY_UNPAREN_ESC(CPP_RESULT_DETAIL_TRY_UNPAREN_ISH x)
+#define CPP_RESULT_DETAIL_TRY_UNPAREN_ISH(...)  CPP_RESULT_DETAIL_TRY_UNPAREN_ISH __VA_ARGS__
+#define CPP_RESULT_DETAIL_TRY_UNPAREN_ESC(...)  CPP_RESULT_DETAIL_TRY_UNPAREN_ESC_(__VA_ARGS__)
+#define CPP_RESULT_DETAIL_TRY_UNPAREN_ESC_(...) CPP_RESULT_DETAIL_TRY_UNPAREN_VAN##__VA_ARGS__
+#define CPP_RESULT_DETAIL_TRY_UNPAREN_VANCPP_RESULT_DETAIL_TRY_UNPAREN_ISH
 
 /**
- * @brief Body of CPP_RESULT_TRY.
- *
- * Evaluates the expression once into a uniquely named variable, so nested uses do not shadow each
- * other, returns its error from the enclosing function, and otherwise yields try_value().
- *
- * @param tmp_ Name of the hidden variable.
+ * @brief Name of the hidden variable of one CPP_RESULT_TRY(declaration, expression): unique per
+ *        use through __COUNTER__, so several may share a line; per line where __COUNTER__ is
+ *        missing.
  */
-#    define CPP_RESULT_DETAIL_TRY(tmp_, ...)                                     \
-        __extension__({                                                          \
-            auto &&tmp_ = (__VA_ARGS__);                                         \
-            static_assert(                                                       \
-                CPP_RESULT_ROOT::detail::is_result_v<decltype(tmp_)>,            \
-                "CPP_RESULT_TRY needs an expression of Result type.");           \
-            if (tmp_.is_err())                                                   \
-                return CPP_RESULT_ROOT::detail::try_error<decltype(tmp_)>(tmp_); \
-            CPP_RESULT_ROOT::detail::try_value<decltype(tmp_)>(tmp_);            \
-        })
+#if defined(__COUNTER__)
+#    define CPP_RESULT_DETAIL_TRY_UNIQUE CPP_RESULT_DETAIL_TRY_CONCAT(cpp_result_try_, __COUNTER__)
+#else
+#    define CPP_RESULT_DETAIL_TRY_UNIQUE CPP_RESULT_DETAIL_TRY_CONCAT(cpp_result_try_, __LINE__)
+#endif
+
+/**
+ * @brief Clang 23 calls __COUNTER__ a C2y extension under -Wpedantic. The warning is switched off for
+ *        the expansion of CPP_RESULT_TRY only; Clang applies these pragmas only at the outermost
+ *        macro level, not inside a macro argument.
+ */
+#if defined(__clang__) && defined(__has_warning)
+#    if __has_warning("-Wc2y-extensions")
+#        define CPP_RESULT_DETAIL_TRY_QUIET_BEGIN \
+            _Pragma("clang diagnostic push")      \
+                _Pragma("clang diagnostic ignored \"-Wc2y-extensions\"")
+#        define CPP_RESULT_DETAIL_TRY_QUIET_END _Pragma("clang diagnostic pop")
+#    endif
+#endif
+#ifndef CPP_RESULT_DETAIL_TRY_QUIET_BEGIN
+#    define CPP_RESULT_DETAIL_TRY_QUIET_BEGIN
+#    define CPP_RESULT_DETAIL_TRY_QUIET_END
+#endif
+
+/**
+ * @brief Rejects an expression that is not a Result with a readable message.
+ */
+#define CPP_RESULT_DETAIL_TRY_CHECK(tmp)                          \
+    static_assert(                                                \
+        CPP_RESULT_ROOT::detail::is_result_v<decltype(tmp)>,      \
+        "CPP_RESULT_TRY needs an expression of Result type.")
+
+/**
+ * @brief CPP_RESULT_TRY(declaration, expression): evaluates the expression once into the hidden
+ *        variable tmp, returns its error from the enclosing function, and otherwise initializes or
+ *        assigns the declaration from its value.
+ */
+#define CPP_RESULT_DETAIL_TRY_BIND(tmp, decl, ...)                         \
+    auto &&tmp = (__VA_ARGS__);                                            \
+    CPP_RESULT_DETAIL_TRY_CHECK(tmp);                                      \
+    if (tmp.is_err())                                                      \
+        return CPP_RESULT_ROOT::detail::try_error<decltype(tmp)>(tmp);     \
+    CPP_RESULT_DETAIL_TRY_UNPAREN(decl) =                                  \
+        CPP_RESULT_ROOT::detail::try_take<decltype(tmp)>(tmp)
+
+#define CPP_RESULT_DETAIL_TRY_N(decl, ...) \
+    CPP_RESULT_DETAIL_TRY_EXPAND(          \
+        CPP_RESULT_DETAIL_TRY_BIND(CPP_RESULT_DETAIL_TRY_UNIQUE, decl, __VA_ARGS__))
+
+/**
+ * @brief CPP_RESULT_TRY(expression): one statement that returns the error from the enclosing
+ *        function and otherwise discards the value; the Result is destroyed at its end.
+ */
+#define CPP_RESULT_DETAIL_TRY_1(expr)                                                \
+    do {                                                                             \
+        auto &&cpp_result_try_tmp_ = (expr);                                         \
+        CPP_RESULT_DETAIL_TRY_CHECK(cpp_result_try_tmp_);                            \
+        if (cpp_result_try_tmp_.is_err())                                            \
+            return CPP_RESULT_ROOT::detail::try_error<decltype(cpp_result_try_tmp_)>( \
+                cpp_result_try_tmp_);                                                \
+    } while (false)
 
 /**
  * @brief Unwraps a Result or returns its error from the enclosing function, like Rust's ? operator.
  *
- * An expression: auto config = CPP_RESULT_TRY(parse(text)); binds the Ok payload, and
- * CPP_RESULT_TRY(validate(config)); propagates the error of a Result<void, E>. For a Result<T&, E>
- * it yields a try_reference, which converts to T&: T &item = CPP_RESULT_TRY(find(key)); refers to
- * the original object. The enclosing function must return a Result whose error type can be built
- * from the unwrapped Result's error. The expression is evaluated exactly once. A temporary's
- * payload and error are moved once; a named Result is copied from and left intact.
+ * A statement, in standard C++, so it works with every compiler:
  *
- * Uses a GNU statement expression, so it is available with GCC and Clang only; test
- * #ifdef CPP_RESULT_TRY for portable code. A lambda using it needs an explicit return type. In a
- * constant expression (C++20) only the Ok path works: GCC and Clang cannot evaluate a return from
- * inside a statement expression, so an Err there makes the evaluation non-constant.
+ *     CPP_RESULT_TRY(auto config, parse(text));  // let config = parse(text)?;
+ *     CPP_RESULT_TRY(validate(config));          // validate(config)?;
+ *     CPP_RESULT_TRY(Item &item, find(key));     // a Result<Item&, E>: binds the referent
+ *     CPP_RESULT_TRY(config.port, parse(text));  // assigns to an existing object
+ *     CPP_RESULT_TRY((auto [w, h]), size());     // a declaration with a comma goes in parentheses
+ *
+ * The enclosing function must return a Result whose error type the unwrapped error converts to
+ * implicitly. The expression is evaluated exactly once. A temporary's payload and error are moved
+ * once; a named Result is copied from and left intact, so write std::move(r) to consume it.
+ *
+ * Standard C++ has no expression that returns from the enclosing function, so the macro cannot be
+ * used inside another expression (auto x = CPP_RESULT_TRY(f()) needs GNU statement expressions,
+ * which MSVC lacks). The binding form declares a hidden variable in the enclosing scope, so it
+ * cannot be the body of an unbraced if or loop. An expression with a top-level comma outside
+ * parentheses, such as f<a, b>(), must be parenthesized in the one-argument form. A lambda using
+ * the macro needs an explicit return type. Works in constant expressions (C++20), Err path
+ * included.
  */
-#    define CPP_RESULT_TRY(...) \
-        CPP_RESULT_DETAIL_TRY(CPP_RESULT_DETAIL_CONCAT(cpp_result_try_, __COUNTER__), __VA_ARGS__)
-
-#endif
+#define CPP_RESULT_TRY(...)                                                                    \
+    CPP_RESULT_DETAIL_TRY_QUIET_BEGIN                                                          \
+    CPP_RESULT_DETAIL_TRY_EXPAND(CPP_RESULT_DETAIL_TRY_PICK(                                   \
+        __VA_ARGS__, CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N, \
+        CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N,             \
+        CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N,             \
+        CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N,             \
+        CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N, CPP_RESULT_DETAIL_TRY_N,             \
+        CPP_RESULT_DETAIL_TRY_1, unused)(__VA_ARGS__))                                         \
+    CPP_RESULT_DETAIL_TRY_QUIET_END
 
 #ifdef CPP_RESULT_DETAIL_DEFINED_RESULT_ASSERT
 #    undef CPP_RESULT_ASSERT

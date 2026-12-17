@@ -29,10 +29,10 @@ if (CPP_RESULT_ENABLE_CLANG_TIDY)
     find_program(CPP_RESULT_CLANG_TIDY_EXE NAMES clang-tidy REQUIRED)
 endif ()
 
-set(_cpp_result_tests static behavior ownership niche failure)
-# GNU-only: freestanding builds, and CPP_RESULT_TRY (statement expressions).
+set(_cpp_result_tests static behavior ownership niche failure try)
+# GNU-only: freestanding builds.
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    list(APPEND _cpp_result_tests freestanding try)
+    list(APPEND _cpp_result_tests freestanding)
 endif ()
 
 foreach (_name IN LISTS _cpp_result_tests)
